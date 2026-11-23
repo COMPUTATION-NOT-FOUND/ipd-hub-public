@@ -1,0 +1,64 @@
+{# Floating pill nav, ported from the group site (components/layout/navigation.tsx).
+   Included by every page template, which is why the stylesheet links, the fonts
+   and theme.js live here rather than in each page's <head>. theme.js is
+   render-blocking at the top of <body>, so the theme is stamped before content
+   paints. #}
+
+<!-- Font Awesome CDN -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+<!-- Iterated Prisoner's Dilemma type stack (CSP already allows fonts.googleapis.com / fonts.gstatic.com) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<!-- Signal on Paper theme -->
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+
+<div class="sr-nav-wrap">
+    <nav class="sr-nav">
+        <a href="/" class="sr-nav-brand">Prisoner's Dilemma</a>
+
+        <div class="sr-nav-links">
+            {% if not HUB_MODE %}
+            <a href="/" class="sr-nav-link{% if request.path == '/' %} is-active{% endif %}">
+                <i class="fas fa-bullseye"></i> Practice
+            </a>
+            {% endif %}
+            <a href="/tournament" class="sr-nav-link{% if request.path.startswith('/tournament') %} is-active{% endif %}">
+                <i class="fas fa-paper-plane"></i> Submission
+            </a>
+            <a href="/results" class="sr-nav-link{% if request.path.startswith('/results') %} is-active{% endif %}">
+                <i class="fas fa-chart-bar"></i> Results
+            </a>
+            <a href="/announcements" class="sr-nav-link{% if request.path.startswith('/announcements') %} is-active{% endif %}">
+                <i class="fas fa-bullhorn"></i> Announcements
+            </a>
+            <a href="/faq" class="sr-nav-link{% if request.path.startswith('/faq') %} is-active{% endif %}">
+                <i class="fas fa-circle-question"></i> FAQ
+            </a>
+            {% if not HUB_MODE %}
+            <a href="/hub" class="sr-nav-link{% if request.path.startswith('/hub') %} is-active{% endif %}">
+                <i class="fas fa-share-nodes"></i> Hub
+            </a>
+            {% endif %}
+            {% if session.user and session.user.role == 'admin' %}
+            <a href="/admin" class="sr-nav-link is-warning{% if request.path.startswith('/admin') %} is-active{% endif %}">
+                <i class="fas fa-tools"></i> Admin
+            </a>
+            {% endif %}
+            {% if session.user %}
+            <a href="/logout" class="sr-nav-link is-danger">
+                <i class="fas fa-sign-out-alt"></i> Logout
+            </a>
+            {% else %}
+            <a href="/login" class="sr-nav-link{% if request.path.startswith('/login') %} is-active{% endif %}">
+                <i class="fas fa-lock"></i> Login
+            </a>
+            {% endif %}
+            <button type="button" id="themeToggle" class="sr-theme-toggle"
+                    aria-label="Switch to light theme" aria-pressed="false">
+                <i class="fas fa-sun"></i>
+            </button>
+        </div>
+    </nav>
+</div>

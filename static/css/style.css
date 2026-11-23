@@ -1,0 +1,889 @@
+/* ============================================================================
+   Iterated Prisoner's Dilemma -- "Signal on Paper"
+   ----------------------------------------------------------------------------
+   Ported from a site built with Next.js + Tailwind v4. Tailwind's @theme block
+   compiles to plain CSS custom properties, so the token values below are the
+   same ones the site ships; only the delivery mechanism differs.
+
+   Dark is the default here (the site defaults to light, but this app is a code
+   editor first and players run it for hours). `data-theme="light"` on <html>
+   switches; static/js/theme.js stamps it before first paint.
+
+   The LEGACY ALIASES block near the bottom of :root is load-bearing: the
+   templates carry ~1000 inline `style="..."` attributes that reference the old
+   variable names (--bg-dark, --primary-color, ...). Aliasing those onto the new
+   tokens recolors every one of them without editing the HTML.
+   ========================================================================= */
+
+:root {
+    color-scheme: dark;
+
+    /* --- Surfaces & text: dark-teal, from lib/themes.ts DARK_BASE --- */
+    --color-paper: #101114;
+    --color-paper-raised: #1a1b20;
+    /* Third surface. The site has no equivalent because it never needs one, but
+       this UI uses a genuinely distinct sunken tone for table headers, inactive
+       tabs, <summary> bars and the export strip; collapsing it onto --color-
+       hairline flattens all four. */
+    --color-paper-sunken: #23252c;
+    --color-ink: #f2f2f0;
+    --color-ink-muted: #a3a6ad;
+    --color-ink-faint: #6b6e76;
+    --color-hairline: #2a2c33;
+    --color-hairline-strong: #3a3d46;
+
+    /* --- Accent --- */
+    --color-signal: #2dd4bf;
+    --color-signal-dim: #042f2e;
+    --color-signal-ink: #14b8a6;
+
+    /* --- Semantic set ---
+       Kept distinct from signal because C-vs-D and error-vs-success have to
+       stay readable next to the accent. Pitched in the same register signal
+       sits in (Tailwind's 400 step on dark, 600 on light) so they read as one
+       family rather than four unrelated hues. */
+    --color-success: #4ade80;
+    --color-danger: #fb7185;
+    --color-warning: #fbbf24;
+    --color-info: #38bdf8;
+
+    /* --- Chart series. Signal leads; read at render time by the JS. --- */
+    --chart-1: #2dd4bf;
+    --chart-2: #4ade80;
+    --chart-3: #fbbf24;
+    --chart-4: #fb7185;
+    --chart-5: #a78bfa;
+    --chart-6: #38bdf8;
+    --chart-7: #f472b6;
+    --chart-8: #fb923c;
+    --chart-baseline: #6b6e76;
+
+    /* --- Aurora glow behind the page (site: app/globals.css body). --- */
+    --aurora-1: hsl(172.5 75% 62% / 0.320);
+    --aurora-2: hsl(140.5 75% 62% / 0.272);
+    --aurora-3: hsl(204.5 75% 62% / 0.272);
+
+    /* --- Geometry, shadow, type --- */
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --shadow-float: 0 8px 24px rgb(0 0 0 / 0.35);
+    --shadow-nav: 0 8px 28px rgb(0 0 0 / 0.40), 0 2px 8px rgb(0 0 0 / 0.30);
+
+    --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-serif: 'Source Serif 4', 'Source Serif Pro', Georgia, serif;
+    --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+
+    /* ---------------------------------------------------------------------
+       LEGACY ALIASES. Every inline style in the templates reads these.
+       --------------------------------------------------------------------- */
+    --bg-dark: var(--color-paper);
+    --bg-card: var(--color-paper-raised);
+    --bg-hover: var(--color-paper-sunken);
+    --text-primary: var(--color-ink);
+    --text-secondary: var(--color-ink-muted);
+    --border-color: var(--color-hairline);
+
+    --primary-color: var(--color-signal);
+    --primary-hover: var(--color-signal-ink);
+    --primary-muted: var(--color-signal);
+
+    --success-color: var(--color-success);
+    --success-hover: var(--color-success);
+    --success-muted: var(--color-success);
+
+    --danger-color: var(--color-danger);
+    --danger-hover: var(--color-danger);
+    --danger-muted: var(--color-danger);
+
+    --warning-color: var(--color-warning);
+    --warning-hover: var(--color-warning);
+
+    --info-color: var(--color-info);
+
+    /* Three names a handful of templates reference that the previous stylesheet
+       never actually defined, so they silently fell back to inherited color:
+       "Error loading schedule" rendered as ordinary body text rather than red
+       (ipd-hub results.html / admin.html), and the login page's icon and the
+       pending-approval callout lost their surface. Defined here rather than
+       edited out of the templates, which is the same reason the rest of this
+       block exists. */
+    --error-color: var(--color-danger);
+    --accent-color: var(--color-signal);
+    --bg-secondary: var(--color-paper-sunken);
+
+    --shadow-md: var(--shadow-float);
+}
+
+/* Light-teal (site LIGHT_BASE). Only the tokens change; every alias above is
+   declared with var(), so it re-resolves automatically. */
+:root[data-theme='light'] {
+    color-scheme: light;
+
+    --color-paper: #fafaf9;
+    --color-paper-raised: #ffffff;
+    --color-paper-sunken: #f1f1ef;
+    --color-ink: #15161b;
+    --color-ink-muted: #5b5e68;
+    --color-ink-faint: #9498a2;
+    --color-hairline: #e7e7e3;
+    --color-hairline-strong: #d4d4ce;
+
+    --color-signal: #0d9488;
+    --color-signal-dim: #f0fdfa;
+    --color-signal-ink: #0f766e;
+
+    --color-success: #16a34a;
+    --color-danger: #e11d48;
+    --color-warning: #d97706;
+    --color-info: #0284c7;
+
+    --chart-1: #0d9488;
+    --chart-2: #16a34a;
+    --chart-3: #d97706;
+    --chart-4: #e11d48;
+    --chart-5: #7c3aed;
+    --chart-6: #0284c7;
+    --chart-7: #db2777;
+    --chart-8: #ea580c;
+    --chart-baseline: #9498a2;
+
+    --aurora-1: hsl(174.7 72% 52% / 0.340);
+    --aurora-2: hsl(142.7 72% 52% / 0.289);
+    --aurora-3: hsl(206.7 72% 52% / 0.289);
+
+    --shadow-float: 0 8px 24px rgb(21 22 27 / 0.14);
+    --shadow-nav: 0 8px 28px rgb(21 22 27 / 0.18), 0 2px 8px rgb(21 22 27 / 0.1);
+}
+
+/* ============================================================================
+   Base
+   ========================================================================= */
+
+body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    margin: 0;
+    /* Aurora glow near the top, same three gradients the site paints on body so
+       every route gets it without a per-page wrapper. */
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+    background-image:
+        radial-gradient(circle at 8% -5%, var(--aurora-1), transparent 32%),
+        radial-gradient(circle at 45% -8%, var(--aurora-2), transparent 30%),
+        radial-gradient(circle at 82% 0%, var(--aurora-3), transparent 28%);
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    color: var(--color-ink) !important;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+}
+
+h1 { font-size: clamp(32px, 5.5vw, 56px); font-weight: 700; }
+h2 { font-size: clamp(24px, 4vw, 36px); font-weight: 600; }
+h3 { font-size: clamp(18px, 2.5vw, 22px); font-weight: 600; }
+h4, h5, h6 { font-size: 1rem; font-weight: 600; }
+
+a {
+    color: var(--color-signal);
+    text-decoration: none;
+    transition: color 0.15s ease;
+}
+
+a:hover {
+    color: var(--color-signal-ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+/* Single focus treatment everywhere, matching the site's ring. */
+:focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+}
+
+/* ============================================================================
+   Surfaces
+   ========================================================================= */
+
+.card, .strategy, .user-info, .admin-section, .tournament-card,
+.results-section, .info-box, .login-container {
+    background-color: var(--color-paper-raised) !important;
+    border: 1px solid var(--color-hairline) !important;
+    color: var(--color-ink);
+    border-radius: var(--radius-md);
+    /* No shadow at rest. The site distinguishes cards with a hairline and lets
+       the border strengthen on hover, rather than floating them. */
+    box-shadow: none;
+    transition: border-color 0.2s ease;
+}
+
+.card:hover, .strategy:hover, .tournament-card:hover {
+    border-color: var(--color-hairline-strong) !important;
+}
+
+/* Shared "How it works" explainer (_game_info.html): self-contained spacing so
+   it renders identically on the practice and results pages regardless of page
+   context. The padding/margin live here (not on a page's .strategy rule) so the
+   card content never sits flush against its border on pages that don't style
+   .strategy. Body copy is set in the serif the blog uses, which is what makes
+   the explainer read as prose rather than as UI chrome. */
+.game-info { line-height: 1.6; padding: 20px 24px; margin: 15px 0; }
+.game-info p,
+.game-info li {
+    font-family: var(--font-serif);
+    font-size: clamp(15px, 1.4vw, 17px);
+    color: var(--color-ink);
+}
+.game-info p { margin: 0 0 12px 0; }
+.game-info ul { margin: 0 0 12px 18px; }
+.game-info li { margin-bottom: 6px; }
+.game-info h3 { margin: 0 0 14px 0; }
+
+/* ============================================================================
+   Forms
+   ========================================================================= */
+
+input, select, textarea {
+    background-color: var(--color-paper);
+    border: 1px solid var(--color-hairline);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.9rem;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    width: 100%;
+    box-sizing: border-box;
+    transition: border-color 0.15s ease;
+}
+
+input:hover, select:hover, textarea:hover {
+    border-color: var(--color-hairline-strong);
+}
+
+input:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--color-signal);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-signal) 22%, transparent);
+}
+
+/* Numeric spinners are drawn by the UA in its own color scheme; color-scheme on
+   :root already flips them, so the old blanket invert() is gone (it inverted
+   them wrongly in light mode). */
+
+/* Checkboxes, radios and range thumbs are painted by the UA; accent-color is the
+   only hook for them short of rebuilding each control. */
+input[type='checkbox'], input[type='radio'], input[type='range'] {
+    accent-color: var(--color-signal);
+}
+
+label {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--color-ink-muted);
+    font-family: var(--font-sans);
+    font-weight: 500;
+    font-size: 0.875rem;
+}
+
+/* ============================================================================
+   Buttons
+   ----------------------------------------------------------------------------
+   Sentence case, Inter medium, 6px radius, color transition only. The old
+   uppercase + letter-spacing + translateY(-1px) lift is gone: the site's
+   buttons don't shout and don't move.
+   ========================================================================= */
+
+button, .btn {
+    font-family: var(--font-sans);
+    font-weight: 500;
+    font-size: 0.875rem !important;
+    letter-spacing: 0;
+    text-transform: none;
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    border-radius: var(--radius-sm);
+    padding: 9px 16px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background-color: var(--color-paper-sunken);
+    color: var(--color-ink);
+}
+
+button:disabled, .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Primary: solid signal (site ui/button.tsx `primary`). */
+.btn-primary {
+    background-color: var(--color-signal);
+    color: var(--color-paper);
+    border-color: var(--color-signal);
+}
+
+.btn-primary:hover:not(:disabled) {
+    background-color: var(--color-signal-ink);
+    border-color: var(--color-signal-ink);
+    color: var(--color-paper);
+}
+
+/* Secondary: tinted signal fill (site `secondary`). Used for the affirmative
+   actions that aren't the page's single primary action. */
+.btn-success, .btn-secondary, .btn-export {
+    background-color: var(--color-signal-dim);
+    color: var(--color-signal-ink);
+    border-color: color-mix(in srgb, var(--color-signal) 35%, transparent);
+}
+
+.btn-success:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled),
+.btn-export:hover:not(:disabled) {
+    background-color: var(--color-signal);
+    color: var(--color-paper);
+    border-color: var(--color-signal);
+}
+
+/* Destructive / cautionary: ghost shape, semantic color (site `ghost`). */
+.btn-danger {
+    background-color: transparent;
+    color: var(--color-danger);
+    border-color: color-mix(in srgb, var(--color-danger) 45%, transparent);
+}
+
+.btn-danger:hover:not(:disabled) {
+    background-color: var(--color-danger);
+    color: var(--color-paper);
+    border-color: var(--color-danger);
+}
+
+.btn-warning {
+    background-color: transparent;
+    color: var(--color-warning);
+    border-color: color-mix(in srgb, var(--color-warning) 45%, transparent);
+}
+
+.btn-warning:hover:not(:disabled) {
+    background-color: var(--color-warning);
+    color: var(--color-paper);
+    border-color: var(--color-warning);
+}
+
+/* ============================================================================
+   Login
+   ========================================================================= */
+
+.login-container {
+    max-width: 420px;
+    margin: 60px auto;
+    padding: 40px;
+}
+
+.login-btn {
+    width: 100%;
+    margin-top: 20px;
+    padding: 12px;
+    font-size: 0.95rem !important;
+    background-color: var(--color-signal);
+    color: var(--color-paper);
+    border-color: var(--color-signal);
+}
+
+.login-btn:hover:not(:disabled) {
+    background-color: var(--color-signal-ink);
+    border-color: var(--color-signal-ink);
+}
+
+.resend-btn {
+    background-color: transparent;
+    border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+    color: var(--color-warning);
+    padding: 6px 12px;
+}
+
+.resend-btn:hover:not(:disabled) {
+    background-color: var(--color-warning);
+    color: var(--color-paper);
+}
+
+/* ============================================================================
+   Alerts
+   ========================================================================= */
+
+.error-message, .success-message, .spam-warning {
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 20px;
+    text-align: center;
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    border: 1px solid transparent;
+}
+
+.error-message {
+    background-color: color-mix(in srgb, var(--color-danger) 12%, transparent);
+    color: var(--color-danger);
+    border-color: color-mix(in srgb, var(--color-danger) 30%, transparent);
+}
+
+.success-message {
+    background-color: var(--color-signal-dim);
+    color: var(--color-signal-ink);
+    border-color: color-mix(in srgb, var(--color-signal) 30%, transparent);
+}
+
+.spam-warning {
+    background-color: color-mix(in srgb, var(--color-warning) 12%, transparent);
+    color: var(--color-warning);
+    border-color: color-mix(in srgb, var(--color-warning) 30%, transparent);
+    margin-top: 20px;
+}
+
+/* ============================================================================
+   Tables
+   ========================================================================= */
+
+table {
+    border-color: var(--color-hairline);
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-sans);
+}
+
+/* Column headers as small-caps metadata, matching the site's card meta row
+   (font-sans, uppercase, wide tracking, faint ink). */
+th {
+    background-color: var(--color-paper-sunken) !important;
+    color: var(--color-ink-faint) !important;
+    border-color: var(--color-hairline) !important;
+    padding: 10px 12px;
+    text-align: left;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+td {
+    border-color: var(--color-hairline) !important;
+    color: var(--color-ink-muted);
+    padding: 12px;
+    font-size: 0.9rem;
+}
+
+tr:hover td {
+    background-color: color-mix(in srgb, var(--color-signal) 6%, transparent);
+    color: var(--color-ink);
+}
+
+/* ============================================================================
+   Navigation: the site's floating pill
+   ----------------------------------------------------------------------------
+   See components/layout/navigation.tsx. Sticky and inset from the viewport
+   rather than a full-bleed bar, translucent over the aurora, with the active
+   route in signal.
+   ========================================================================= */
+
+/* The nav below is sticky and floats over the page, so anything scrolled to its top edge (results,
+   error messages via scrollIntoView) would sit hidden underneath it. Leave room for it. */
+html { scroll-padding-top: 110px; }
+
+.sr-nav-wrap {
+    position: sticky;
+    top: 12px;
+    z-index: 50;
+    display: flex;
+    justify-content: center;
+    padding: 0 16px;
+    margin-bottom: 24px;
+}
+
+nav.sr-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    max-width: 1400px;
+    padding: 8px 10px 8px 20px;
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--color-paper-raised) 72%, transparent);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    box-shadow: var(--shadow-nav);
+    border: 1px solid var(--color-hairline);
+}
+
+.sr-nav-brand {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 0.9375rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--color-ink) !important;
+    white-space: nowrap;
+    transition: color 0.15s ease;
+}
+
+.sr-nav-brand:hover { color: var(--color-signal) !important; }
+
+.sr-nav-links {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+nav.sr-nav a.sr-nav-link {
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--color-ink-muted) !important;
+    background: transparent !important;
+    text-decoration: none;
+    padding: 8px 12px;
+    border-radius: 9999px;
+    white-space: nowrap;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+nav.sr-nav a.sr-nav-link:hover {
+    color: var(--color-ink) !important;
+    background: color-mix(in srgb, var(--color-ink) 7%, transparent) !important;
+    text-decoration: none;
+}
+
+nav.sr-nav a.sr-nav-link.is-active {
+    color: var(--color-signal) !important;
+}
+
+/* Admin and Logout keep their semantic color, still in the pill's link shape. */
+nav.sr-nav a.sr-nav-link.is-warning { color: var(--color-warning) !important; }
+nav.sr-nav a.sr-nav-link.is-danger  { color: var(--color-danger) !important; }
+
+.sr-theme-toggle {
+    flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 9999px;
+    background: transparent;
+    border: 1px solid var(--color-hairline);
+    color: var(--color-ink-muted);
+    font-size: 0.8125rem !important;
+    cursor: pointer;
+}
+
+.sr-theme-toggle:hover:not(:disabled) {
+    color: var(--color-signal);
+    border-color: var(--color-signal);
+    background: transparent;
+}
+
+/* ============================================================================
+   Code
+   ========================================================================= */
+
+pre, .code-cell, textarea {
+    font-family: var(--font-mono) !important;
+    background-color: var(--color-paper) !important;
+    color: var(--color-ink) !important;
+    border: 1px solid var(--color-hairline);
+    border-radius: var(--radius-sm);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+}
+
+pre, .code-cell {
+    padding: 14px 16px;
+    overflow-x: auto;
+}
+
+/* Inline code reads as a soft pill, not a harsh black box. */
+code {
+    font-family: var(--font-mono) !important;
+    background-color: var(--color-paper-raised);
+    border: 1px solid var(--color-hairline);
+    color: var(--color-signal);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 0.85em;
+}
+
+/* But inline code inside a code editor/block inherits the block look. */
+pre code, textarea code, .code-cell code {
+    background-color: transparent;
+    border: none;
+    color: inherit;
+    padding: 0;
+}
+
+/* ============================================================================
+   Match & strategy items
+   ========================================================================= */
+
+.match, .strategy-box {
+    background-color: var(--color-paper) !important;
+    border: 1px solid var(--color-hairline) !important;
+    color: var(--color-ink-muted);
+    border-radius: var(--radius-sm);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.match:hover {
+    background-color: var(--color-paper-sunken) !important;
+    border-color: var(--color-signal) !important;
+}
+
+/* ============================================================================
+   Modal
+   ========================================================================= */
+
+.modal {
+    display: none;
+    position: fixed;
+    z-index: 1000;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background-color: color-mix(in srgb, var(--color-paper) 78%, transparent);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    overflow: auto;
+}
+
+.modal-content {
+    background-color: var(--color-paper-raised) !important;
+    border: 1px solid var(--color-hairline);
+    color: var(--color-ink);
+    margin: 5% auto;
+    padding: 24px;
+    border-radius: var(--radius-md);
+    width: 90%;
+    max-width: 800px;
+    max-height: 80vh;
+    overflow-y: auto;
+    box-shadow: var(--shadow-float);
+}
+
+.close {
+    color: var(--color-ink-faint) !important;
+    transition: color 0.15s ease;
+}
+
+.close:hover { color: var(--color-danger) !important; }
+
+/* ============================================================================
+   Metadata type
+   ========================================================================= */
+
+.text-muted, small, .meta-label {
+    color: var(--color-ink-faint) !important;
+    font-family: var(--font-sans);
+}
+
+.meta-label {
+    font-size: 0.6875rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-weight: 600;
+    margin-bottom: 5px;
+}
+
+.meta-value {
+    font-weight: 500;
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+}
+
+/* ============================================================================
+   Layout
+   ========================================================================= */
+
+.table-responsive {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    width: 100%;
+    margin: 10px 0;
+}
+
+.main-content {
+    margin: 40px;
+    padding: 0;
+}
+
+.results-section { padding: 24px; }
+
+/* ============================================================================
+   Tournament traceability
+   ========================================================================= */
+
+.mono-token {
+    font-family: var(--font-mono);
+    font-size: 0.8em;
+    background-color: var(--color-paper);
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--color-hairline);
+    color: var(--color-info);
+    word-break: break-all;
+}
+
+.copy-button {
+    background: none;
+    border: none;
+    color: var(--color-signal);
+    cursor: pointer;
+    padding: 4px 8px;
+    font-size: 0.85em !important;
+}
+
+.copy-button:hover { color: var(--color-signal-ink); background: none; }
+.copy-button i { margin-right: 4px; }
+
+.tournament-meta {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 15px;
+    margin: 20px 0;
+}
+
+.meta-item { display: flex; flex-direction: column; }
+
+.collapsible-section {
+    margin: 15px 0;
+    border: 1px solid var(--color-hairline);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+}
+
+.collapsible-section summary {
+    background-color: var(--color-paper-sunken);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    padding: 10px 15px;
+    cursor: pointer;
+    font-weight: 600;
+    user-select: none;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.collapsible-section summary:hover {
+    background-color: var(--color-signal-dim);
+    color: var(--color-signal-ink);
+}
+
+.collapsible-section .content {
+    padding: 15px;
+    background-color: var(--color-paper-raised);
+}
+
+.export-controls {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 10px;
+    align-items: center;
+    padding: 14px;
+    background: var(--color-paper-sunken);
+    border: 1px solid var(--color-hairline);
+    border-radius: var(--radius-sm);
+    margin: 15px 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.export-controls .btn { white-space: nowrap; }
+
+.tournament-card {
+    padding: 24px;
+    margin-bottom: 20px;
+}
+
+/* ============================================================================
+   Scrollbars
+   ========================================================================= */
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--color-paper); }
+::-webkit-scrollbar-thumb {
+    background: var(--color-hairline-strong);
+    border-radius: 5px;
+    border: 2px solid var(--color-paper);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--color-signal); }
+
+/* Utility classes */
+.ml-auto { margin-left: auto; }
+
+/* ============================================================================
+   Mobile
+   ========================================================================= */
+
+@media (max-width: 768px) {
+    .main-content {
+        margin: 20px 10px !important;
+        padding: 10px !important;
+    }
+
+    .login-container {
+        margin: 30px 15px;
+        padding: 24px;
+    }
+
+    .modal-content {
+        margin: 10px;
+        padding: 16px;
+        width: 95%;
+        max-height: 90vh;
+    }
+
+    h1, h2, h3 {
+        word-wrap: break-word;
+        overflow-wrap: break-word;
+    }
+
+    button, .btn {
+        word-wrap: break-word;
+        white-space: normal;
+    }
+
+    /* The pill relaxes into a rounded card on narrow screens: four-plus links
+       plus a wordmark and a toggle cannot stay on one line. */
+    .sr-nav-wrap { padding: 0 8px; }
+
+    nav.sr-nav {
+        flex-direction: column;
+        gap: 10px;
+        border-radius: var(--radius-md);
+        padding: 12px 14px;
+    }
+
+    .sr-nav-links { justify-content: center; }
+
+    /* Strategy cards stack on mobile */
+    .player {
+        display: block !important;
+        width: 100% !important;
+        margin: 10px 0 !important;
+    }
+
+    th, td {
+        padding: 8px 4px !important;
+        font-size: 13px;
+    }
+
+    .admin-section {
+        padding: 15px !important;
+        margin-bottom: 15px !important;
+    }
+}

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Access Request Pending - Prisoner's Dilemma Tournament</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    {% include 'navbar.html' %}
+    <div class="main-content">
+        <div class="login-container">
+            <div style="text-align: center; padding: 40px 20px;">
+                <div style="font-size: 4em; color: var(--warning-color); margin-bottom: 20px;">
+                    <i class="fas fa-hourglass-half"></i>
+                </div>
+                
+                <h2 style="color: var(--text-primary); margin-bottom: 15px;">
+                    Access Request Pending
+                </h2>
+                
+                <p style="font-size: 1.1rem; color: var(--text-secondary); margin-bottom: 30px; line-height: 1.6;">
+                    Thank you for your interest! Your access request has been submitted successfully 
+                    and is awaiting admin approval.
+                </p>
+                
+                <div style="background: var(--bg-secondary); border-left: 4px solid var(--primary-color); 
+                            padding: 20px; margin: 30px 0; text-align: left; border-radius: 5px;">
+                    <h3 style="margin-top: 0; color: var(--primary-color);">
+                        <i class="fas fa-info-circle"></i> What's Next?
+                    </h3>
+                    <ul style="line-height: 1.8; color: var(--text-secondary);">
+                        <li>An administrator will review your request</li>
+                        <li>Once approved, go to the Login page and press Continue with Google</li>
+                        <li>Use the Google account that has the same email you requested access with</li>
+                        <li>This typically takes 1-2 business days</li>
+                    </ul>
+                </div>
+                
+                <div style="margin-top: 40px;">
+                    <a href="/" class="btn" style="background: var(--primary-color); color: var(--color-paper); 
+                                                     text-decoration: none; display: inline-block; 
+                                                     padding: 12px 30px; border-radius: 5px;">
+                        <i class="fas fa-home"></i> Return to Home
+                    </a>
+                </div>
+                
+                <div style="margin-top: 30px; padding-top: 30px; border-top: 1px solid var(--border-color); 
+                            font-size: 0.9rem; color: var(--text-secondary);">
+                    <p>
+                        <i class="fas fa-question-circle"></i> 
+                        Need immediate access or have questions? Contact us at 
+                        <a href="mailto:admin@example.com" style="color: var(--primary-color);">admin@example.com</a>
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Login - Prisoner's Dilemma Tournament</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Font Awesome CDN -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    {% include 'navbar.html' %}
+    <div class="main-content">
+        <div class="login-container">
+            <div class="login-form" id="loginForm">
+                <h2 style="text-align: center; margin-bottom: 30px;"><i class="fas fa-lock"></i> Login</h2>
+
+                <div id="errorMessage" class="error-message" style="display: none;"></div>
+
+                <div id="successMessage" class="success-message" style="display: none;"></div>
+
+                <button type="button" class="btn login-btn" id="googleBtn" data-action="signInWithGoogle">
+                    <i class="fab fa-google"></i> Continue with Google
+                </button>
+                <div style="text-align: center; margin-top: 12px; font-size: 0.9rem; color: var(--text-secondary);">
+                    Choose the Google account you requested access with.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/9.0.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.0.0/firebase-auth-compat.js"></script>
+    <script src="{{ url_for('static', filename='js/csp_delegation.js') }}"></script>
+
+    <script nonce="{{ csp_nonce }}">
+    // null until the organizer sets the site's Firebase web config.
+    const firebaseConfig = {{ firebase_web_config|tojson }};
+    if (firebaseConfig) firebase.initializeApp(firebaseConfig);
+
+    function showMessage(message, isError = false) {
+        const errorDiv = document.getElementById('errorMessage');
+        const successDiv = document.getElementById('successMessage');
+
+        if (isError) {
+            errorDiv.innerHTML = '<i class="fas fa-exclamation-circle"></i> ' + message;
+            errorDiv.style.display = 'block';
+            successDiv.style.display = 'none';
+        } else {
+            successDiv.innerHTML = '<i class="fas fa-check-circle"></i> ' + message;
+            successDiv.style.display = 'block';
+            errorDiv.style.display = 'none';
+        }
+    }
+
+    // Sign in with Google, then hand the token to the server.
+    function signInWithGoogle() {
+        if (!firebaseConfig) {
+            showMessage('Google sign-in is not set up on this site yet. Please tell the organizer.', true);
+            return;
+        }
+        const btn = document.getElementById('googleBtn');
+        const original = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Opening Google...';
+
+        const provider = new firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+
+        firebase.auth().signInWithPopup(provider)
+            .then((result) => result.user.getIdToken())
+            .then((idToken) => fetch('/auth/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ idToken: idToken })
+            }))
+            .then((response) => response.json())
+            .then((data) => {
+                if (data.success) {
+                    window.location.href = data.redirect;
+                } else {
+                    // Not approved yet, disabled, and so on. Leave the Firebase session too.
+                    firebase.auth().signOut();
+                    throw new Error(data.error || 'Sign in failed');
+                }
+            })
+            .catch((error) => {
+                console.error('Error:', error);
+                const code = error.code || '';
+                let text = error.message;
+                if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+                    text = 'The Google window was closed before signing in. Please try again.';
+                } else if (code === 'auth/popup-blocked') {
+                    text = 'Your browser blocked the Google window. Allow pop-ups for this site, or open this page in Chrome or Safari.';
+                } else if (code === 'auth/operation-not-allowed') {
+                    text = 'Google sign-in is not switched on yet. Please tell the organizer.';
+                } else if (code === 'auth/timeout' || code === 'auth/network-request-failed') {
+                    // The browser could not reach Google's sign-in servers in time (slow or filtered network).
+                    text = 'Google sign-in took too long to answer. Please try again. If it keeps happening, ' +
+                           'switch network (for example a phone hotspot), turn off any VPN or ad blocker, or try another browser.';
+                } else if (code === 'auth/unauthorized-domain') {
+                    text = 'This website address is not allowed for Google sign-in yet. Please tell the organizer.';
+                }
+                showMessage(text, true);
+                btn.disabled = false;
+                btn.innerHTML = original;
+            });
+    }
+    </script>
+</body>
+</html>

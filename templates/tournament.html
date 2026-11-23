@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Tournament - Prisoner's Dilemma</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body { 
+            background-color: var(--bg-dark);
+            color: var(--text-primary);
+        }
+        .main-content { max-width: 1200px; margin: 20px auto; padding: 15px; }
+        .tournament-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid var(--border-color);
+        }
+        .signout-btn {
+            background: var(--danger-color);
+            color: var(--color-paper);
+            border: none;
+            padding: 10px 20px;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-size: 14px;
+            text-decoration: none;
+            transition: all 0.3s;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+                        font-weight: 600;
+        }
+        .signout-btn:hover {
+            background: var(--danger-hover);
+            transform: translateY(-2px);
+        }
+        
+        .strategy-section {
+            background: var(--bg-card);
+            padding: 30px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-color);
+                        margin-bottom: 30px;
+        }
+        
+        .strategy-creation {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        
+        .create-strategy-form {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+        
+        .strategy-name-input {
+            padding: 12px;
+            background-color: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            border-radius: var(--radius-sm);
+            font-size: 16px;
+            min-width: 300px;
+        }
+        
+        .create-btn {
+            background: var(--success-color);
+            color: var(--color-paper);
+            border: none;
+            padding: 12px 24px;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s;
+                        font-weight: 600;
+        }
+        
+        .create-btn:hover {
+            background: var(--success-hover);
+            transform: translateY(-2px);
+        }
+        
+        .strategy-container {
+            display: none;
+            flex-direction: column;
+            gap: 15px;
+        }
+        
+        .strategy-box {
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 20px;
+            background: var(--bg-dark);
+        }
+        
+        .strategy-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        
+        .strategy-title {
+            font-size: 18px;
+            font-weight: bold;
+            color: var(--primary-muted);
+        }
+        
+        .last-saved {
+            font-size: 14px;
+            color: var(--text-secondary);
+            font-style: italic;
+        }
+        
+        textarea {
+            width: 100%;
+            height: 300px;
+            padding: 15px;
+            background-color: var(--color-paper);
+            border: 1px solid var(--border-color);
+            color: var(--color-ink);
+            border-radius: var(--radius-sm);
+            font-family: var(--font-mono);
+            font-size: 14px;
+            resize: vertical;
+            box-sizing: border-box;
+        }
+        
+        .save-btn {
+            background: var(--primary-color);
+            color: var(--color-paper);
+            border: none;
+            padding: 10px 20px;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-size: 14px;
+            margin-top: 10px;
+            transition: all 0.3s;
+                        font-weight: 600;
+        }
+        
+        .save-btn:hover {
+            background: var(--primary-hover);
+            transform: translateY(-2px);
+        }
+        
+        .info-box {
+            background: var(--color-signal-dim);
+            border: 1px solid var(--primary-color);
+            border-radius: var(--radius-md);
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        
+        .info-box h3 {
+            margin-top: 0;
+            color: var(--primary-muted) !important;
+        }
+        
+        .info-box ul {
+            margin-bottom: 0;
+            color: var(--text-secondary);
+        }
+        
+        @media (max-width: 768px) {
+            .main-content {
+                margin: 15px 10px !important;
+                padding: 10px !important;
+            }
+            
+            .strategy-name-input {
+                min-width: 0;
+                width: 100%;
+            }
+            
+            .create-strategy-form {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            
+            .create-btn {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    {% include 'navbar.html' %}
+    <div class="main-content" style="max-width: 980px; margin: 0 auto; padding: 8px 16px 40px;">
+        <div class="tournament-header">
+            <h1><i class="fas fa-trophy"></i> Official Tournament</h1>
+            <a href="/logout" class="signout-btn">
+                <i class="fas fa-sign-out-alt"></i> Sign Out
+            </a>
+        </div>
+        
+        <div class="info-box">
+            <h3>Tournament Rules</h3>
+            <ul>
+                <li>Each player can create <strong>one strategy</strong> for the official tournament</li>
+                <li>Your strategy will compete against all other players' strategies</li>
+                <li>You can update your strategy anytime before the tournament begins</li>
+                <li>Tournament results will be posted once all participants have submitted</li>
+                <li>Return exactly <code>'C'</code> to cooperate or <code>'D'</code> to defect (in the OS Simulation these mean yield the CPU / keep running). Any other value, a crash or an infinite loop gets the strategy disqualified. It is removed from the ranking and its matches do not count. See the <a href="/">practice page</a> for the full explanation of game modes and how scores are calculated.</li>
+            </ul>
+        </div>
+        
+        <div class="strategy-section">
+            <h2>Your Tournament Strategy</h2>
+            
+            <!-- Submission is review-only: you cannot author/edit a strategy here. Strategies are
+                 prepared in the LOCAL app (which screens + test-runs them) and handed off prefilled. -->
+            <div id="noHandoff" class="strategy-creation" style="display:none;">
+                <p><i class="fas fa-circle-info"></i> To submit a strategy, open the <strong>local app</strong>,
+                write and <strong>run</strong> it (it must pass screening), then click
+                <strong>Submit your strategy to the website</strong> on the Hub tab. It will return here
+                prefilled for you to review and save.</p>
+            </div>
+
+            {% if not submissions_open %}
+            <div id="submissionsClosed" style="background: color-mix(in srgb, var(--warning-color) 14%, transparent); border: 1px solid var(--warning-color); padding: 12px 15px; border-radius: 8px; margin: 12px 0;">
+                <i class="fas fa-lock"></i> {{ submissions_message }}
+            </div>
+            {% endif %}
+            <input type="hidden" id="strategyName">
+            <div id="strategyContainer" class="strategy-container" style="display:none;">
+                <div class="strategy-box">
+                    <div class="strategy-header">
+                        <div class="strategy-title" id="strategyTitle"></div>
+                        <div class="last-saved" id="lastSaved">Not submitted yet</div>
+                    </div>
+                    <p style="margin:0 0 6px; color: var(--text-secondary);"><em>Read-only — prepared and screened
+                    in the local app. Review it, then submit. Submitting again updates your entry.</em></p>
+                    <textarea id="strategyCode" readonly></textarea>
+                    <button data-action="saveStrategy" id="submitStrategyBtn" class="save-btn"{% if not submissions_open %} disabled title="Submissions are closed for now"{% endif %}><i class="fas fa-paper-plane"></i> Submit / update strategy</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/csp_delegation.js') }}"></script>
+    <script nonce="{{ csp_nonce }}">
+        let currentStrategy = null;
+        
+        // Load existing strategy on page load — OR prefill from a local-app handoff.
+        window.addEventListener('load', function() {
+            if (!maybePrefillFromHandoff()) {
+                loadExistingStrategy();
+            }
+        });
+
+        // A handoff link is /tournament?name=&code= (from the local app's "Submit"). The
+        // params are stashed in localStorage so they survive the login round-trip
+        // (which bounces through /login). Returns true if it prefilled the editor.
+        function maybePrefillFromHandoff() {
+            const params = new URLSearchParams(window.location.search);
+            let name = params.get('name'), code = params.get('code');
+            if (name && code) {
+                try { localStorage.setItem('pendingSubmission', JSON.stringify({ name, code })); } catch (e) {}
+            } else {
+                try {
+                    const saved = localStorage.getItem('pendingSubmission');
+                    if (saved) { const o = JSON.parse(saved); name = o.name; code = o.code; }
+                } catch (e) {}
+            }
+            if (!name || !code) { return false; }
+            // Reveal the read-only review editor and fill it with the handed-off code.
+            document.getElementById('noHandoff').style.display = 'none';
+            document.getElementById('strategyName').value = name;
+            document.getElementById('strategyContainer').style.display = 'flex';
+            document.getElementById('strategyTitle').textContent = name;
+            document.getElementById('strategyCode').value = code;   // .value, never innerHTML
+            currentStrategy = { name: name, code: code, created_at: new Date() };
+            return true;
+        }
+
+        // Render a "Last submitted" time from whatever shape the backend sent (Firestore
+        // {_seconds}, an ISO string, or nothing) — never show "Invalid Date".
+        function formatSavedTime(ts) {
+            if (!ts) return null;
+            const d = (typeof ts === 'object' && ts._seconds != null)
+                ? new Date(ts._seconds * 1000) : new Date(ts);
+            return isNaN(d.getTime()) ? null : d.toLocaleString();
+        }
+
+        function saveStrategy() {
+            if (!currentStrategy) {
+                alert('No strategy to save');
+                return;
+            }
+            
+            const code = document.getElementById('strategyCode').value;
+            
+            if (!code.trim()) {
+                alert('Please write some code for your strategy');
+                return;
+            }
+            
+            // Update current strategy
+            currentStrategy.code = code;
+            currentStrategy.updated_at = new Date();
+            
+            // One submission at a time: the button stays disabled until the server answers, so
+            // repeated clicks can't fire a burst of saves (each one re-reads every submission).
+            const btn = document.getElementById('submitStrategyBtn');
+            if (btn && btn.disabled) return;
+            const btnHtml = btn ? btn.innerHTML : '';
+            if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Submitting…'; }
+
+            // Save to backend
+            fetch('/save-tournament-strategy', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    name: currentStrategy.name,
+                    code: currentStrategy.code
+                })
+            })
+            // A non-JSON reply (e.g. a proxy error page) shouldn't surface as a parse error.
+            .then(response => response.json().catch(() => ({ error: `The server replied with status ${response.status}. Please try again in a minute.` })))
+            .then(data => {
+                if (data.login_required) {
+                    // Keep the code in this browser; the tournament page refills it after login.
+                    try {
+                        localStorage.setItem('pendingSubmission',
+                            JSON.stringify({ name: currentStrategy.name, code: currentStrategy.code }));
+                    } catch (e) {}
+                    alert('You are not logged in. Your code is kept. Log in, then press Submit again.');
+                    window.location.href = '/login';
+                    return;
+                }
+                if (data.success) {
+                    document.getElementById('lastSaved').textContent = `Last submitted: ${new Date().toLocaleString()}`;
+                    // Clear any handed-off prefill so it doesn't re-fill on later visits.
+                    try { localStorage.removeItem('pendingSubmission'); } catch (e) {}
+
+                    alert('Strategy submitted! You can update it any time before the tournament begins.');
+                } else {
+                    alert('Error submitting strategy: ' + data.error);
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                alert('Could not reach the website. Check your connection and try again.');
+            })
+            .finally(() => {
+                if (btn) { btn.disabled = false; btn.innerHTML = btnHtml; }
+            });
+        }
+        
+        function loadExistingStrategy() {
+            fetch('/load-tournament-strategy')
+            .then(response => response.json())
+            .then(data => {
+                if (data.success && data.strategy) {
+                    // An existing submission — show it read-only for review/re-save.
+                    currentStrategy = data.strategy;
+                    document.getElementById('noHandoff').style.display = 'none';
+                    document.getElementById('strategyName').value = data.strategy.name || '';
+                    document.getElementById('strategyContainer').style.display = 'flex';
+                    document.getElementById('strategyTitle').textContent = data.strategy.name;
+                    document.getElementById('strategyCode').value = data.strategy.code;
+                    const saved = formatSavedTime(data.strategy.updated_at || data.strategy.created_at);
+                    document.getElementById('lastSaved').textContent = saved ? `Last submitted: ${saved}` : 'Submitted';
+                } else {
+                    // Nothing to review — prompt to submit from the local app.
+                    document.getElementById('noHandoff').style.display = 'block';
+                }
+            })
+            .catch(error => {
+                console.error('Error loading strategy:', error);
+                document.getElementById('noHandoff').style.display = 'block';
+            });
+        }
+    </script>
+</body>
+</html>

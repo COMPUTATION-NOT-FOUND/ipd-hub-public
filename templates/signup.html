@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Request Access - Prisoner's Dilemma Tournament</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    {% include 'navbar.html' %}
+    <div class="main-content">
+        <div class="login-container">
+            {% if not signup_open %}
+            <div class="login-form" style="text-align: center;">
+                <h2 style="margin-bottom: 20px;"><i class="fas fa-lock"></i> Sign-ups are closed</h2>
+                <p>{{ signup_message }}</p>
+                <a href="/login" class="btn btn-primary">Back to login</a>
+            </div>
+            {% else %}
+            <form class="login-form" id="signupForm">
+                <h2 style="text-align: center; margin-bottom: 30px;">
+                    <i class="fas fa-user-plus"></i> Request Access
+                </h2>
+                <p style="text-align: center; color: var(--text-secondary); margin-top: -18px;">
+                    {% if signup_domains %}Use an email from an allowed domain ({% for d in signup_domains %}@{{ d }}{% if not loop.last %} or {% endif %}{% endfor %}).
+                    {% else %}Use the email of the Google account you will log in with.{% endif %}
+                    You will sign in with Google using this same email.</p>
+                
+                <div id="errorMessage" class="error-message" style="display: none;"></div>
+                <div id="successMessage" class="success-message" style="display: none;"></div>
+                
+                <div class="form-group" style="margin-bottom: 20px;">
+                    <label for="email">Email Address: <span style="color: var(--danger-color);">*</span></label>
+                    <div style="position: relative;">
+                        <span style="position: absolute; left: 12px; top: 12px; color: var(--text-secondary);">
+                            <i class="fas fa-envelope"></i>
+                        </span>
+                        <input type="email" id="email" name="email" required 
+                               placeholder="{{ 'yourname@' ~ signup_domains[0] if signup_domains else 'name@example.com' }}" 
+                               style="padding-left: 35px;">
+                    </div>
+                </div>
+                
+                <div class="form-group" style="margin-bottom: 20px;">
+                    <label for="displayName">Display Name (Optional):</label>
+                    <div style="position: relative;">
+                        <span style="position: absolute; left: 12px; top: 12px; color: var(--text-secondary);">
+                            <i class="fas fa-user"></i>
+                        </span>
+                        <input type="text" id="displayName" name="displayName" 
+                               placeholder="Your Name" 
+                               style="padding-left: 35px;"
+                               maxlength="100">
+                    </div>
+                </div>
+                
+                <div class="form-group" style="margin-bottom: 20px;">
+                    <label for="reason">Reason for Access (Optional):</label>
+                    <textarea id="reason" name="reason" rows="3" 
+                              placeholder="Brief description of why you'd like access..."
+                              maxlength="500"></textarea>
+                </div>
+                
+                <button type="submit" class="btn login-btn" id="submitBtn">
+                    <i class="fas fa-paper-plane"></i> Submit Request
+                </button>
+                
+                <div style="text-align: center; margin-top: 20px; font-size: 0.9rem; color: var(--text-secondary);">
+                    Already have access? <a href="/login" style="color: var(--primary-color); text-decoration: none;">
+                        <i class="fas fa-sign-in-alt"></i> Login here
+                    </a>
+                </div>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <script nonce="{{ csp_nonce }}">
+        function showMessage(message, isError = false) {
+            const errorDiv = document.getElementById('errorMessage');
+            const successDiv = document.getElementById('successMessage');
+            
+            if (isError) {
+                errorDiv.innerHTML = '<i class="fas fa-exclamation-circle"></i> ' + message;
+                errorDiv.style.display = 'block';
+                successDiv.style.display = 'none';
+            } else {
+                successDiv.innerHTML = '<i class="fas fa-check-circle"></i> ' + message;
+                successDiv.style.display = 'block';
+                errorDiv.style.display = 'none';
+            }
+        }
+
+        document.getElementById('signupForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const submitBtn = document.getElementById('submitBtn');
+            const originalText = submitBtn.innerHTML;
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Submitting...';
+            
+            const email = document.getElementById('email').value.trim();
+            const displayName = document.getElementById('displayName').value.trim();
+            const reason = document.getElementById('reason').value.trim();
+            
+            try {
+                const response = await fetch('/auth/signup-request', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        email: email,
+                        display_name: displayName || null,
+                        reason: reason || null
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok && data.success) {
+                    // Show success and redirect
+                    showMessage(data.message || 'Access request submitted successfully!', false);
+                    setTimeout(() => {
+                        window.location.href = data.auto_approved ? '/login' : '/pending-approval';
+                    }, 1500);
+                } else {
+                    showMessage(data.error || 'Failed to submit request. Please try again.', true);
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = originalText;
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                showMessage('Network error. Please check your connection and try again.', true);
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = originalText;
+            }
+        });
+    </script>
+</body>
+</html>

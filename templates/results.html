@@ -1,0 +1,1609 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Tournament Results - Prisoner's Dilemma</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="{{ url_for('static', filename='js/csp_delegation.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/ranking.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/os_sim_render.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/pd_results_render.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/elimination_render.js') }}"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        /* Results Page Specific Styles using Variables */
+        .results-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+            padding-top: 6px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .tournament-meta {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin-bottom: 15px;
+        }
+        
+        .meta-item {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .winner-badge {
+            background: var(--success-color);
+            color: var(--color-paper);
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+            display: inline-block;
+        }
+
+        /* Modal Styles Override */
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: color-mix(in srgb, var(--color-paper) 78%, transparent);
+            backdrop-filter: blur(5px);
+        }
+        
+        .modal-content {
+            background-color: var(--bg-card);
+            margin: 2% auto;
+            padding: 30px;
+            border-radius: var(--radius-md);
+            width: 95%;
+            max-width: min(1500px, 96vw);
+            max-height: 90vh;
+            overflow-y: auto;
+            position: relative;
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+        }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2px;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--border-color);
+        }
+        
+        .tab {
+            padding: 12px 24px;
+            background: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            border-bottom: none;
+            cursor: pointer;
+            transition: all 0.2s;
+            color: var(--text-secondary);
+            border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+        }
+        
+        .tab:hover {
+            background: var(--bg-hover);
+            color: var(--text-primary);
+        }
+        
+        .tab.active {
+            background: var(--bg-card); /* Matches modal content */
+            border-bottom: 1px solid var(--bg-card); /* Hide bottom border */
+            color: var(--primary-color);
+            font-weight: bold;
+            margin-bottom: -1px;
+        }
+        
+        .tab-content {
+            display: none;
+            animation: fadeIn 0.3s ease;
+        }
+        
+        .tab-content.active {
+            display: block;
+        }
+        
+        /* Prevent heading cropping in tournament modal tabs */
+        #tournamentModal .tab-content {
+            padding-top: 8px;
+        }
+        
+        .tab-content table {
+            display: block;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        /* Tables */
+        .leaderboard-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        
+        .leaderboard-table th, .leaderboard-table td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+            color: var(--text-primary);
+        }
+        
+        .leaderboard-table th {
+            background: var(--bg-hover);
+            font-weight: bold;
+            color: var(--text-primary);
+            position: sticky;
+            top: 0;
+        }
+        
+        .leaderboard-table tr:hover {
+            background: color-mix(in srgb, var(--color-signal) 6%, transparent);
+        }
+        
+        /* Rank Highlighting - adapted for dark mode */
+        .rank-1 { background: color-mix(in srgb, #d4a017 18%, transparent) !important; border-left: 3px solid #d4a017; }
+        .rank-2 { background: color-mix(in srgb, #9096a0 18%, transparent) !important; border-left: 3px solid #9096a0; }
+        .rank-3 { background: color-mix(in srgb, #cd7f32 18%, transparent) !important; border-left: 3px solid #cd7f32; }
+        
+        .participant-code {
+            background: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-sm);
+            padding: 15px;
+            margin: 10px 0;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+            color: var(--text-primary);
+        }
+
+        .chart-section {
+            margin: 30px 0; 
+            padding: 20px; 
+            background: var(--bg-dark); 
+            border-radius: var(--radius-md); 
+            border: 1px solid var(--border-color);
+        }
+
+        .empty-state {
+            text-align: center;
+            color: var(--text-secondary);
+            padding: 60px;
+            font-style: italic;
+        }
+        
+        .empty-state h3 {
+            color: var(--text-primary);
+            margin-bottom: 10px;
+        }
+
+        .loading {
+            text-align: center;
+            color: var(--text-secondary);
+            padding: 40px;
+        }
+
+        /* Collapsible Sections */
+        .collapsible-header {
+            cursor: pointer;
+            padding: 10px;
+            background-color: var(--bg-hover);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-sm);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+        
+        .collapsible-content {
+            display: none;
+            padding: 15px;
+            border: 1px solid var(--border-color);
+            border-top: none;
+            border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+            background-color: var(--bg-dark);
+            margin-bottom: 15px;
+        }
+
+        @media (max-width: 768px) {
+            .modal-content {
+                margin: 10px !important;
+                padding: 15px !important;
+                width: 95% !important;
+            }
+            
+            .tabs {
+                justify-content: center;
+            }
+            
+            .tab {
+                padding: 8px 12px;
+                font-size: 14px;
+            }
+            
+            .chart-section {
+                padding: 10px;
+            }
+            
+            .leaderboard-table th,
+            .leaderboard-table td {
+                padding: 8px 4px;
+                font-size: 13px;
+            }
+        }
+    </style>
+</head>
+<body>
+    {% include 'navbar.html' %}
+    <div class="main-content" style="max-width: 980px; margin: 0 auto; padding: 8px 16px 40px;">
+        <div class="results-header">
+            <h1><i class="fas fa-chart-bar"></i> Tournament Results</h1>
+        </div>
+
+        <!-- Shared "How it works" explainer (modes + scoring), shown first so results are readable -->
+        {% include '_game_info.html' %}
+
+        <div class="results-section">
+            <div class="tabs">
+                <div class="tab active" data-action="switchListTab" data-arg="list1v1">1 vs 1</div>
+                <div class="tab" data-action="switchListTab" data-arg="listNplayer">N-Player</div>
+                <div class="tab" data-action="switchListTab" data-arg="listOSSim">OS Simulation</div>
+            </div>
+
+            <div id="list1v1Tab" class="tab-content active">
+                <h2>Upcoming 1v1 Tournaments</h2>
+                <div id="tournamentScheduleLoading" class="loading">Loading schedule...</div>
+                <div id="tournamentScheduleContainer">
+                    <!-- Scheduled 1v1 Tournament cards will be loaded here -->
+                </div>
+
+                <h2 style="margin-top: 40px; border-top: 1px solid var(--border-color); padding-top: 20px;">1v1 Tournament History</h2>
+                <div id="tournamentsLoading" class="loading">Loading tournaments...</div>
+                <div id="tournamentsContainer">
+                    <!-- Tournament cards will be loaded here -->
+                </div>
+            </div>
+
+            <div id="listNplayerTab" class="tab-content">
+                <h2>Upcoming N-Player Tournaments</h2>
+                <div id="nplayerScheduleLoading" class="loading">Loading schedule...</div>
+                <div id="nplayerScheduleContainer">
+                     <!-- Scheduled N-Player Tournament cards will be loaded here -->
+                </div>
+
+                <h2 style="margin-top: 40px; border-top: 1px solid var(--border-color); padding-top: 20px;">N-Player Tournament History</h2>
+                <div id="nplayerTournamentsLoading" class="loading">Loading N-player tournaments...</div>
+                <div id="nplayerTournamentsContainer">
+                     <!-- N-Player Tournament cards will be loaded here -->
+                </div>
+            </div>
+
+            <div id="listOSSimTab" class="tab-content">
+                <h2>Upcoming OS Simulations</h2>
+                <div id="osSimScheduleLoading" class="loading">Loading schedule...</div>
+                <div id="osSimScheduleContainer">
+                    <!-- Scheduled OS simulation cards will be loaded here -->
+                </div>
+
+                <h2 style="margin-top: 40px; border-top: 1px solid var(--border-color); padding-top: 20px;">OS Simulation History</h2>
+                <p style="color: var(--text-secondary);">Standalone OS core-scheduling benchmarks. See
+                    <em>How the CPU simulation works</em> above for how these are produced.</p>
+                <div id="osSimulationsLoading" class="loading">Loading OS simulations...</div>
+                <div id="osSimulationsContainer">
+                    <!-- OS simulation cards will be loaded here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tournament Details Modal -->
+    <div id="tournamentModal" class="modal">
+        <div class="modal-content">
+            <span class="close" data-action="closeTournamentModal" style="float: right; font-size: 28px; cursor: pointer;">&times;</span>
+            <div id="tournamentDetails">
+                <!-- Tournament details will be loaded here -->
+            </div>
+        </div>
+    </div>
+
+    <script nonce="{{ csp_nonce }}">
+        let tournaments = [];
+        let nPlayerTournaments = [];
+
+        // Admin actions here (delete) are @admin_required: when the session expires the server
+        // redirects (302) to the login page, so a fetch() silently receives login HTML instead of
+        // JSON. Detect that and send the browser to /login rather than failing with a parse error.
+        async function readJsonOrRedirect(response) {
+            const contentType = (response && response.headers && response.headers.get('content-type')) || '';
+            if (response && (response.redirected || contentType.includes('text/html'))) {
+                try { window.location = response.url || '/login'; } catch (e) { /* ignore */ }
+                throw new Error('Session expired — redirecting to login…');
+            }
+            if (!contentType.includes('application/json')) {
+                let snippet = '';
+                try { snippet = (await response.text() || '').slice(0, 200); } catch (e) { /* ignore */ }
+                throw new Error('Unexpected server response (non-JSON).' + (snippet ? (' ' + snippet) : ''));
+            }
+            return await response.json();
+        }
+        const isAdmin = {{ 'true' if session.get('user', {}).get('role') == 'admin' else 'false' }};
+        
+        // Helper function to safely set text content (prevents XSS)
+        function safeText(text) {
+            return text ? String(text) : '';
+        }
+        
+        // Helper function to escape HTML special characters (prevents XSS in innerHTML)
+        function escapeHtml(unsafe) {
+            if (unsafe === null || unsafe === undefined) return '';
+            return String(unsafe)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function normalizeId(value) {
+            // Return empty string for null/undefined/'undefined'/'null'
+            if (value === null || value === undefined || value === '' || 
+                value === 'undefined' || value === 'null') {
+                return '';
+            }
+            return String(value);
+        }
+        
+        // Copy to clipboard helper
+        function copyToClipboard(text, btnElement) {
+            navigator.clipboard.writeText(text).then(() => {
+                const originalIcon = btnElement.innerHTML;
+                btnElement.innerHTML = '<i class="fas fa-check"></i>';
+                btnElement.classList.add('btn-success');
+                setTimeout(() => {
+                    btnElement.innerHTML = '<i class="fas fa-copy"></i>';
+                    btnElement.classList.remove('btn-success');
+                }, 2000);
+            }).catch(err => {
+                console.error('Failed to copy: ', err);
+            });
+        }
+        
+        // Toggle collapsible section
+        function toggleCollapsible(id) {
+            const content = document.getElementById(id);
+            const icon = document.getElementById(id + '-icon');
+            if (content.style.display === 'block') {
+                content.style.display = 'none';
+                icon.className = 'fas fa-chevron-down';
+            } else {
+                content.style.display = 'block';
+                icon.className = 'fas fa-chevron-up';
+            }
+        }
+
+        // Load tournaments on page load
+        window.addEventListener('load', function() {
+            loadTournamentSchedule();
+            loadTournaments();
+            loadNPlayerSchedule();
+            loadNPlayerTournaments();
+        });
+
+        function loadTournamentSchedule() {
+            const container = document.getElementById('tournamentScheduleContainer');
+            const loading = document.getElementById('tournamentScheduleLoading');
+
+            fetch('/api/tournament/schedule')
+                .then(response => response.json())
+                .then(data => {
+                    loading.style.display = 'none';
+                    const schedules = (data && data.success && Array.isArray(data.schedules)) ? data.schedules : [];
+                    if (schedules.length === 0) {
+                        container.innerHTML = '<div class="empty-state"><h3>No upcoming tournaments</h3><p>Check back later!</p></div>';
+                        return;
+                    }
+
+                    container.innerHTML = '<div class="tournament-meta">' +
+                        schedules.map(t => {
+                            const cfg = (t && t.tournament_config && typeof t.tournament_config === 'object') ? t.tournament_config : {};
+                            const date = t.scheduled_for ? new Date(t.scheduled_for).toLocaleString() : '';
+                            const modesArr = Array.isArray(cfg.modes) ? cfg.modes : (cfg.mode ? [cfg.mode] : []);
+                            const modes = modesArr.length ? modesArr.join(', ') : 'standard';
+                            const rounds = (cfg.rounds !== null && cfg.rounds !== undefined && cfg.rounds !== '') ? cfg.rounds : '';
+
+                            return `
+                            <div style="background: var(--bg-card); padding: 15px; border-radius: 8px; border: 1px solid var(--border-color); min-width: 250px;">
+                                <h3 style="margin-top: 0; color: var(--primary-color); font-size: 1.2em;">${escapeHtml(t.name)}</h3>
+                                <div style="font-size: 0.9em; margin-bottom: 5px;">
+                                    <i class="fas fa-calendar" style="width: 20px;"></i> ${date}
+                                </div>
+                                <div style="font-size: 0.9em; margin-bottom: 5px;">
+                                    <i class="fas fa-sync" style="width: 20px;"></i> ${rounds} Rounds
+                                </div>
+                                <div style="font-size: 0.9em;">
+                                    <i class="fas fa-gamepad" style="width: 20px;"></i> ${modes}
+                                </div>
+                            </div>
+                            `;
+                        }).join('') +
+                    '</div>';
+                })
+                .catch(error => {
+                    console.error('Error loading schedule:', error);
+                    loading.innerHTML = '<span style="color: var(--error-color)">Error loading schedule</span>';
+                });
+        }
+
+        function loadNPlayerSchedule() {
+            const container = document.getElementById('nplayerScheduleContainer');
+            const loading = document.getElementById('nplayerScheduleLoading');
+            
+            fetch('/api/nplayer/schedule')
+                .then(response => response.json())
+                .then(data => {
+                    loading.style.display = 'none';
+                    const schedules = (data && data.success && Array.isArray(data.schedules)) ? data.schedules : [];
+                    if (schedules.length === 0) {
+                        container.innerHTML = '<div class="empty-state"><h3>No upcoming tournaments</h3><p>Check back later!</p></div>';
+                        return;
+                    }
+
+                    container.innerHTML = '<div class="tournament-meta">' + 
+                        schedules.map(t => {
+                            const cfg = (t && t.tournament_config && typeof t.tournament_config === 'object') ? t.tournament_config : {};
+                            const date = t.scheduled_for ? new Date(t.scheduled_for).toLocaleString() : '';
+                            const modesArr = Array.isArray(cfg.modes) ? cfg.modes : (cfg.mode ? [cfg.mode] : []);
+                            const modes = modesArr.length ? modesArr.join(', ') : 'standard';
+                            const groupSize = (cfg.group_size !== null && cfg.group_size !== undefined && cfg.group_size !== '') ? cfg.group_size : 'All';
+                            const rounds = (cfg.rounds !== null && cfg.rounds !== undefined && cfg.rounds !== '') ? cfg.rounds : '';
+                            
+                            return `
+                            <div style="background: var(--bg-card); padding: 15px; border-radius: 8px; border: 1px solid var(--border-color); min-width: 250px;">
+                                <h3 style="margin-top: 0; color: var(--primary-color); font-size: 1.2em;">${escapeHtml(t.name)}</h3>
+                                <div style="font-size: 0.9em; margin-bottom: 5px;">
+                                    <i class="fas fa-calendar" style="width: 20px;"></i> ${date}
+                                </div>
+                                <div style="font-size: 0.9em; margin-bottom: 5px;">
+                                    <i class="fas fa-sync" style="width: 20px;"></i> ${rounds} Rounds
+                                </div>
+                                <div style="font-size: 0.9em; margin-bottom: 5px;">
+                                    <i class="fas fa-users" style="width: 20px;"></i> Group Size: ${groupSize}
+                                </div>
+                                <div style="font-size: 0.9em;">
+                                    <i class="fas fa-gamepad" style="width: 20px;"></i> ${modes}
+                                </div>
+                            </div>
+                            `;
+                        }).join('') + 
+                    '</div>';
+                })
+                .catch(error => {
+                    console.error('Error loading schedule:', error);
+                    loading.innerHTML = '<span style="color: var(--error-color)">Error loading schedule</span>';
+                });
+        }
+        
+        function loadTournaments() {
+            fetch('/api/tournaments')
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    tournaments = data.tournaments;
+                    displayTournaments(tournaments);
+                    document.getElementById('tournamentsLoading').style.display = 'none';
+                } else {
+                    document.getElementById('tournamentsLoading').textContent = 'Error loading tournaments: ' + data.error;
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                document.getElementById('tournamentsLoading').textContent = 'Error loading tournaments';
+            });
+        }
+        
+        function displayTournaments(tournaments) {
+            const container = document.getElementById('tournamentsContainer');
+            
+            if (tournaments.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <h3>No Tournaments Yet</h3>
+                        <p>No tournaments have been run yet. Admins can run tournaments from the admin dashboard.</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            container.innerHTML = '';
+            
+            tournaments.forEach((tournament, index) => {
+                const effectiveId = normalizeId(tournament.id || tournament.tournament_id || tournament.doc_id);
+                let runDate = 'Unknown';
+                if (tournament.run_date) {
+                    try {
+                        const dateObj = tournament.run_date._seconds 
+                            ? new Date(tournament.run_date._seconds * 1000) 
+                            : new Date(tournament.run_date);
+                        if (!isNaN(dateObj.getTime())) {
+                            runDate = dateObj.toLocaleString();
+                        }
+                    } catch (e) {
+                        console.warn('Error parsing date:', tournament.run_date);
+                    }
+                }
+                
+                // Compact card (shared style): bold title + single gray subline.
+                const subline = `<strong style="color:var(--text-primary);">${escapeHtml(rankedWinner(tournament, '1v1') || tournament.winner || '—')}</strong>`
+                    + ` · ${escapeHtml(String(tournament.participant_count ?? '—'))} players`
+                    + ` · ${escapeHtml(String(resolveResultShape(tournament).rounds ?? '—'))} rounds`
+                    + ` · ${escapeHtml(runDate)}`;
+                container.insertAdjacentHTML('beforeend', buildHistoryCard(
+                    `data-action="viewTournament" data-arg="${escapeHtml(effectiveId)}"`, tournament.name, subline));
+            });
+        }
+        
+        function viewTournament(tournamentId) {
+            // Guard against invalid IDs
+            const safeId = normalizeId(tournamentId);
+            if (!safeId) {
+                alert('Invalid tournament ID');
+                return;
+            }
+
+            // Load detailed tournament data
+            fetch(`/api/tournament/${safeId}`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    // Force ID propagation to ensure it's always available
+                    data.tournament.id = normalizeId(data.tournament.id || data.tournament.tournament_id || data.tournament.doc_id || safeId);
+                    displayTournamentDetails(data.tournament);
+                    document.getElementById('tournamentModal').style.display = 'block';
+                } else {
+                    alert('Error loading tournament details: ' + data.error);
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                alert('Error loading tournament details');
+            });
+        }
+        
+        // Shared compact history card used by all three result lists (1v1 / N-Player / OS-sim) so
+        // they look identical: bold title + a single gray subline. `actionAttr` is a full attribute
+        // string wiring the card to the CSP delegated dispatcher (e.g.
+        // `data-action="viewTournament" data-arg="id"`); `sublineHtml` may contain markup.
+        function buildHistoryCard(actionAttr, title, sublineHtml) {
+            return `<div class="tournament-card" style="cursor:pointer; padding:15px; margin-bottom:12px;" ${actionAttr}>
+                <h3 style="margin:0 0 6px 0;">${escapeHtml(title)}</h3>
+                <div style="font-size:0.9em; color:var(--text-secondary);">${sublineHtml}</div>
+            </div>`;
+        }
+
+        // Shared results-card header used by BOTH the tournament and OS-sim modals so they look
+        // identical: title + ID row → meta grid → blue config bar → actions (Delete) row.
+        //   metaItems:   [{label, value}] or {label, badge} (green badge) or {label, html} (raw html)
+        //   configItems: [{label, value}] rendered as the blue inline bar
+        //   actionsHtml: button(s) for the actions row (e.g. Delete)
+        function buildResultsHeader({ name, idText, copyAction = 'copy-tournament-id', metaItems = [], configItems = [], actionsHtml = '' }) {
+            const idBadge = idText
+                ? `<span class="mono-token" style="font-size:0.9em;">ID: ${escapeHtml(idText)}</span>
+                   <button class="copy-button" data-id="${escapeHtml(idText)}" data-action="${copyAction}" title="Copy ID"><i class="fas fa-copy"></i></button>`
+                : `<span class="mono-token" style="font-size:0.9em;"><em>Missing ID</em></span>`;
+            const meta = metaItems.map(m => `
+                <div class="meta-item">
+                    <div class="meta-label">${escapeHtml(m.label)}</div>
+                    <div class="meta-value">${m.badge ? `<span class="winner-badge">${escapeHtml(m.badge)}</span>` : (m.html !== undefined ? m.html : escapeHtml(String(m.value ?? '—')))}</div>
+                </div>`).join('');
+            const cfg = configItems.length ? `
+                <div style="background: var(--bg-hover); padding: 12px 15px; border-radius: 8px; margin-bottom: 18px; border-left: 4px solid var(--info-color); display:flex; gap:24px; flex-wrap:wrap; align-items:center;">
+                    ${configItems.map(c => `<span><strong>${escapeHtml(c.label)}:</strong> ${escapeHtml(String(c.value ?? '—'))}</span>`).join('')}
+                </div>` : '';
+            const actions = actionsHtml ? `<div class="export-controls">${actionsHtml}</div>` : '';
+            return `
+                <div style="display:flex; justify-content:space-between; align-items:start;">
+                    <h2 style="margin:0;">${escapeHtml(name)}</h2>
+                    <div style="display:flex; align-items:center; gap:10px;">${idBadge}</div>
+                </div>
+                <div class="tournament-meta" style="margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--border-color);">
+                    ${meta}
+                </div>
+                ${cfg}
+                ${actions}
+            `;
+        }
+
+        // "Strategies as they were at <snapshot>": shown when a result was run on a frozen snapshot.
+        function snapshotLineHtml(src) {
+            if (!src || src.source !== 'snapshot') return '';
+            const when = String(src.created_at || '').replace('T', ' ').replace('Z', ' UTC');
+            return `<p style="margin: 0 0 10px; color: var(--text-secondary);"><i class="fas fa-camera"></i>
+                Strategies as submitted at snapshot <strong>${escapeHtml(src.label || '')}</strong>${when ? ' (' + escapeHtml(when) + ')' : ''}.</p>`;
+        }
+
+        // Rounds, modes and payoff for any result. N-Player keeps them in tournament_info;
+        // 1v1 results published from the app may only have them per leaderboard row.
+        function resolveResultShape(t) {
+            const info = t.tournament_info || {};
+            const cfg = t.config || {};
+            const rounds = t.rounds ?? info.rounds ?? cfg.rounds ?? null;
+            let modes = [t.modes, info.modes, cfg.modes].find(m => Array.isArray(m) && m.length) || [];
+            if (!modes.length && Array.isArray(t.leaderboard)) {
+                const seen = [];
+                t.leaderboard.forEach(e => {
+                    Object.keys((e && (e.mode_points || e.mode_stats)) || {}).forEach(k => {
+                        if (!seen.includes(k)) seen.push(k);
+                    });
+                });
+                modes = seen;
+            }
+            const payoff = t.payoff_matrix || info.payoff_matrix || cfg.payoff_matrix || null;
+            const num = (...vals) => vals.find(v => typeof v === 'number' && isFinite(v)) ?? null;
+            const discount = num(t.discount_factor, info.discount_factor, cfg.discount_factor);
+            const continueProb = num(t.stochastic_prob, info.stochastic_prob, cfg.stochastic_prob);
+            return { rounds, modes, payoff, discount, continueProb };
+        }
+
+        // Winner by the result's own saved ranking (the stored `winner` can be out of date).
+        function rankedWinner(t, mode) {
+            try {
+                const rows = (Array.isArray(t.leaderboard) ? t.leaderboard : [])
+                    .map(e => ({ ...e, name: e.strategy_name || e.name }));
+                if (!rows.length) return null;
+                return rankEntries(rows, normalizeRanking(t.ranking, mode), mode)[0].name || null;
+            } catch (err) {
+                return null;
+            }
+        }
+
+        // Plain "rerun and republish" note for results that are missing data.
+        const RERUN_HINT = 'Rerun the tournament in the app (v1.5.2 or newer) and publish it again to see the full results.';
+        function staleNoticeHtml(reasons) {
+            if (!reasons.length) return '';
+            return `<div style="background: color-mix(in srgb, var(--warning-color, #f0ad4e) 14%, transparent); border: 1px solid color-mix(in srgb, var(--warning-color, #f0ad4e) 40%, transparent); padding: 10px 14px; margin-bottom: 15px; border-radius: 6px; line-height: 1.5;">
+                <strong><i class="fas fa-redo"></i> Some results may be incomplete.</strong>
+                This result was published by an older version of the app. ${escapeHtml(RERUN_HINT)}
+                <ul style="margin: 6px 0 0 18px; padding: 0; font-size: 0.9em;">${reasons.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul>
+            </div>`;
+        }
+
+        // One table per bracket round: where every player finished in their group.
+        // Every group of every bracket round as a table. cols: [{head, title, cell(player)}].
+        function roundTablesHtml(bracket, cols) {
+            return bracket.map(rd => {
+                const groups = rd.groups || [];
+                const rows = groups.map(g => (g.players || []).map(p => {
+                    const group = rd.final ? 'Final' : `Group ${Number(g.group_index) + 1}`;
+                    let status = '';
+                    if (p.disqualified) status = `<span style="color: var(--danger-color);" title="${escapeHtml(p.reason || '')}">Disqualified</span>`;
+                    else if (rd.final) status = p.place === 1 ? '<strong style="color: var(--success-color);">Winner</strong>' : '';
+                    else if (p.advanced) status = `<span style="color: var(--success-color);">Moved on${p.wildcard ? ' (wildcard)' : ''}</span>`;
+                    else status = '<span style="color: var(--text-secondary);">Out</span>';
+                    return `<tr>
+                        <td>${escapeHtml(group)}</td>
+                        <td>${p.disqualified ? 'DQ' : escapeHtml(p.place)}</td>
+                        <td>${escapeHtml(p.name)}</td>
+                        ${cols.map(c => `<td>${p.disqualified ? '-' : c.cell(p)}</td>`).join('')}
+                        <td>${status}</td>
+                    </tr>`;
+                }).join('')).join('');
+                const head = rd.final
+                    ? `Round ${escapeHtml(rd.round)}: final (${escapeHtml(rd.players)} players)`
+                    : `Round ${escapeHtml(rd.round)}: ${escapeHtml(rd.players)} players in ${groups.length} groups, ${escapeHtml(rd.advance)} move on`;
+                return `<h4 style="margin: 20px 0 8px;">${head}</h4>
+                    <div style="overflow-x: auto;"><table class="leaderboard-table">
+                        <thead><tr>
+                            <th>Group</th><th title="Place inside the group">Place</th><th>Strategy</th>
+                            ${cols.map(c => `<th${c.title ? ` title="${escapeHtml(c.title)}"` : ''}>${escapeHtml(c.head)}</th>`).join('')}
+                            <th>Result</th>
+                        </tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table></div>`;
+            }).join('');
+        }
+
+        const fmtNum = (x, d) => (typeof x === 'number' && isFinite(x)) ? x.toFixed(d) : '-';
+
+        function roundByRoundHtml(bracket) {
+            return roundTablesHtml(bracket, [
+                { head: 'Points / Round', title: 'Average points per round in this group (fair across groups of different lengths)', cell: p => fmtNum(p.points_per_round, 2) },
+                { head: 'Total Points', cell: p => fmtNum(p.total_points, 1) },
+                { head: 'Coop %', cell: p => typeof p.cooperation_percentage === 'number' ? p.cooperation_percentage.toFixed(1) + '%' : '-' },
+            ]);
+        }
+
+        // OS elimination: each strategy's own core in that group (lower times are better).
+        function osRoundByRoundHtml(bracket) {
+            return roundTablesHtml(bracket, [
+                { head: 'Response', title: 'Average response time of the tasks this core started (lower is better)', cell: p => fmtNum(p.avg_response, 2) },
+                { head: 'Wait', title: 'Average waiting time (lower is better)', cell: p => fmtNum(p.avg_waiting, 2) },
+                { head: 'Throughput', title: 'Tasks finished per time unit (higher is better)', cell: p => fmtNum(p.throughput, 2) },
+                { head: 'Turnaround', title: 'Average turnaround time (lower is better)', cell: p => fmtNum(p.avg_turnaround, 2) },
+            ]);
+        }
+
+        function displayTournamentDetails(tournament) {
+            console.log('displayTournamentDetails called with:', tournament);
+
+            // Ensure ID is available
+            const effectiveId = normalizeId(tournament.id || tournament.tournament_id || tournament.doc_id);
+            let idWarning = '';
+            
+            if (!effectiveId) {
+                console.error('Tournament ID is missing');
+                idWarning = `
+                    <div style="background: color-mix(in srgb, var(--danger-color) 12%, transparent); border: 1px solid color-mix(in srgb, var(--danger-color) 30%, transparent); color: var(--danger-color); padding: 10px; margin-bottom: 15px; border-radius: 4px;">
+                        <strong><i class="fas fa-exclamation-triangle"></i> Warning:</strong> 
+                        This tournament record does not have a valid ID. Some actions (Export, Delete, Copy ID) will be disabled.
+                    </div>
+                `;
+            }
+
+            // 1v1 and N-Player store settings in different places (and older 1v1 publishes
+            // don't store modes at all), so read them the same way for both.
+            const shape = resolveResultShape(tournament);
+            tournament.rounds = shape.rounds;
+            tournament.modes = shape.modes;
+            if (shape.payoff) tournament.payoff_matrix = shape.payoff;
+            tournament.discount_factor = shape.discount;
+            tournament.stochastic_prob = shape.continueProb;
+
+            // Determine Max Payoff for Points Calculation
+            let maxPayoff = 5; // Default
+            if (tournament.payoff_matrix) {
+                // Find max value in all payoff pairs
+                let maxVal = 0;
+                Object.values(tournament.payoff_matrix).forEach(pair => {
+                    maxVal = Math.max(maxVal, pair[0], pair[1]);
+                });
+                if (maxVal > 0) maxPayoff = maxVal;
+            }
+            
+            // Format Dates
+            let formattedDate = 'Unknown';
+            let isoDate = '';
+            if (tournament.run_date) {
+                try {
+                    const d = tournament.run_date._seconds 
+                        ? new Date(tournament.run_date._seconds * 1000)
+                        : new Date(tournament.run_date);
+                    formattedDate = d.toLocaleString();
+                    isoDate = d.toISOString();
+                } catch(e) {}
+            }
+
+            // Store tournament data for chart recreation
+            currentTournamentData = tournament;
+            
+            const detailsDiv = document.getElementById('tournamentDetails');
+            
+            const modes = tournament.modes;
+
+            // Rank first, so the header (winner, criteria) always matches the leaderboard below.
+            const leaderboard = Array.isArray(tournament.leaderboard) ? tournament.leaderboard : [];
+            const leaderboardWithScores = leaderboard.map(entry => {
+                const totalGames = (entry.wins || 0) + (entry.draws || 0) + (entry.losses || 0);
+                const winRateScore = totalGames > 0 ? ((entry.wins || 0) / totalGames) : 0;
+                const cooperationScore = (entry.norm_cooperation_percentage !== undefined ? entry.norm_cooperation_percentage : (entry.cooperation_percentage || 0)) / 100;
+
+                let avgPointsPerRound = 0;
+                if (entry.total_raw_points !== undefined && entry.total_moves > 0) {
+                    avgPointsPerRound = entry.total_raw_points / entry.total_moves;
+                } else if (typeof entry.points_per_round === 'number') {
+                    avgPointsPerRound = entry.points_per_round;
+                } else {
+                    avgPointsPerRound = totalGames > 0 ? (entry.total_points / totalGames) : 0;
+                }
+                const pointsScore = Math.max(0, Math.min(1, typeof entry.points_percentage === 'number'
+                    ? entry.points_percentage / 100 : avgPointsPerRound / maxPayoff));
+
+                // `??`, not `||`: a deliberate weight of 0 must stay 0.
+                const weightedScore = (
+                    winRateScore * (tournament.weights?.win_rate ?? 0.34) +
+                    cooperationScore * (tournament.weights?.cooperation ?? 0.33) +
+                    pointsScore * (tournament.weights?.points ?? 0.33)
+                ) * 100;
+
+                return { ...entry, weightedScore, weighted_score: weightedScore, avgPointsPerRound, winRateScore, cooperationScore, pointsScore };
+            });
+            // Order by the ranking saved with the result (older results: the itinerary default,
+            // highest total points). Ties follow the saved tie-break order.
+            const rankMode = tournament.is_nplayer ? 'nplayer' : '1v1';
+            const rankSpec = normalizeRanking(tournament.ranking, rankMode);
+            tournament.ranking = rankSpec;
+            tournament.rank_mode = rankMode;
+            const rankedBoard = rankEntries(leaderboardWithScores, rankSpec, rankMode);
+            // rankEntries computed the weighted score with this result's own weights.
+            rankedBoard.forEach(e => { e.weightedScore = e.weighted_score; });
+            const useWeights = rankSpec.metric === 'weighted_score';
+            const info = tournament.tournament_info || {};
+            const bracket = Array.isArray(tournament.bracket) && tournament.bracket.length ? tournament.bracket : null;
+            const elimStyle = !!tournament.is_nplayer && info.style === 'elimination';
+            const isElim = elimStyle && !!bracket;
+            const hasStages = rankIsElimination(leaderboard);
+            const stageLabel = (e) => typeof e.stage_reached !== 'number' ? '-'
+                : (bracket && e.stage_reached === bracket.length ? 'Final' : 'Round ' + e.stage_reached);
+
+            // Things an older app version didn't publish: say so once, plainly.
+            const staleReasons = [];
+            if (!leaderboard.length) staleReasons.push('No leaderboard was saved with this result.');
+            if (elimStyle && !bracket) staleReasons.push('The round-by-round bracket is missing.');
+            if (elimStyle && leaderboard.length && !hasStages) staleReasons.push('The round each player reached is missing, so the order may be wrong.');
+            if (modes.length && leaderboard.length && !leaderboard.some(e => e.mode_points || e.mode_stats))
+                staleReasons.push('Per-mode numbers are missing, so the mode tabs are empty.');
+            const winnerName = rankedBoard.length ? rankedBoard[0].name : (tournament.winner || '-');
+
+            // 1. Header Section — built from the shared results-card header (same chrome as OS-sim).
+            const winningCriteria = escapeHtml((isElim || hasStages ? RANK_ELIMINATION_NOTE + ' ' : '') + describeRanking(rankSpec, rankMode))
+                + (tournament.random_cv_enabled ? '<br><span style="font-size:0.9em; color:var(--primary-color);">(Optimized by Random CV)</span>' : '');
+            // N-Player plays groups, not head-to-head matches: count those instead.
+            const groupsPlayed = bracket
+                ? bracket.reduce((n, rd) => n + ((rd.groups || []).length), 0)
+                : (info.n_groups ?? tournament.total_matches);
+            const metaItems = [
+                { label: 'Winner', badge: winnerName },
+                { label: 'Participants', value: `${tournament.participant_count ?? leaderboard.length} players` },
+                tournament.is_nplayer
+                    ? { label: 'Groups Played', value: groupsPlayed }
+                    : { label: 'Total Matches', value: tournament.total_matches ?? (Array.isArray(tournament.matches) ? tournament.matches.length : '—') },
+                { label: 'Winning Criteria', html: winningCriteria },
+                { label: 'Run Date', html: `<span title="${isoDate}">${escapeHtml(formattedDate)}</span>` },
+            ];
+
+            const pm = tournament.payoff_matrix;
+            const pmCell = (k) => Array.isArray(pm[k]) ? `${pm[k][0]},${pm[k][1]}` : pm[k];
+            const payoffSummary = pm
+                ? `CC ${pmCell('CC')} · CD ${pmCell('CD')} · DC ${pmCell('DC')} · DD ${pmCell('DD')}`
+                : '';
+            const configItems = [
+                { label: 'Rounds per match', value: tournament.rounds ?? '—' },
+                { label: 'Modes', value: modes.length ? modes.join(', ') : '—' },
+            ];
+            if (bracket) configItems.push({ label: 'Bracket', value: `${bracket.length} ${bracket.length === 1 ? 'round' : 'rounds'}${info.group_size ? ', groups of ' + info.group_size : ''}` });
+            if (tournament.noise_level) configItems.push({ label: 'Noise', value: tournament.noise_level });
+            if (tournament.excluded_strategies && tournament.excluded_strategies.length) configItems.push({ label: 'Excluded', value: tournament.excluded_strategies.join(', ') });
+            // Game settings. Older results may not have them: say so instead of guessing defaults.
+            const NOT_SAVED = 'not saved (rerun to see)';
+            const missingSettings = [];
+            if (!tournament.is_nplayer) {
+                configItems.push({ label: 'Payoff (you, them)', value: payoffSummary || NOT_SAVED });
+                if (!payoffSummary) missingSettings.push('payoff matrix');
+            }
+            if (modes.includes('discounted')) {
+                configItems.push({ label: 'Discount factor', value: tournament.discount_factor ?? NOT_SAVED });
+                if (tournament.discount_factor == null) missingSettings.push('discount factor');
+            }
+            if (modes.includes('stochastic')) {
+                configItems.push({ label: 'Continue probability', value: tournament.stochastic_prob ?? NOT_SAVED });
+                if (tournament.stochastic_prob == null) missingSettings.push('continue probability (stochastic horizon)');
+            }
+            if (tournament.rounds == null && leaderboard.length) missingSettings.push('rounds per match');
+            if (missingSettings.length) staleReasons.push(`These game settings were not saved with this result: ${missingSettings.join(', ')}.`);
+
+            let actionsHtml = '';
+            if (isAdmin) {
+                if (effectiveId) {
+                    const delAction = tournament.is_nplayer ? 'delete-nplayer-tournament' : 'delete-tournament';
+                    actionsHtml = `<button class="btn btn-danger" data-id="${escapeHtml(effectiveId)}" data-action="${delAction}"><i class="fas fa-trash"></i> Delete Tournament</button>`;
+                } else {
+                    actionsHtml = `<button class="btn btn-danger" disabled><i class="fas fa-trash"></i> Delete Tournament</button>`;
+                }
+            }
+
+            let html = idWarning + staleNoticeHtml(staleReasons) + buildResultsHeader({
+                name: tournament.name, idText: effectiveId, metaItems, configItems, actionsHtml,
+            });
+
+            // Reproducibility Details (Collapsible). Seeds are admin-only; the server also strips them.
+            if (isAdmin && tournament.seed_info) {
+                html += `
+                    <div class="collapsible-header" data-action="toggleCollapsible" data-arg="reproDetails">
+                        <strong><i class="fas fa-fingerprint"></i> Reproducibility Details</strong>
+                        <i id="reproDetails-icon" class="fas fa-chevron-down"></i>
+                    </div>
+                    <div id="reproDetails" class="collapsible-content">
+                        ${tournament.package_inputs_hash ? `
+                        <div style="margin-bottom:15px;">
+                            <label style="font-size:0.85em; color:var(--text-secondary);">Run Fingerprint (Inputs Hash)</label>
+                            <div style="display:flex; align-items:center; gap:10px;">
+                                <code class="mono-token" style="word-break:break-all;">${escapeHtml(tournament.package_inputs_hash)}</code>
+                                <button class="copy-button" data-id="${escapeHtml(tournament.package_inputs_hash)}" data-action="copy-hash"><i class="fas fa-copy"></i></button>
+                            </div>
+                        </div>` : ''}
+                        
+                        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:15px;">
+                            ${Object.entries(tournament.seed_info).map(([k, v]) => `
+                                <div>
+                                    <div style="font-size:0.85em; color:var(--text-secondary); text-transform:capitalize;">${k.replace(/_/g, ' ')}</div>
+                                    <div class="mono-token">${v}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Random-CV Trace Section (if enabled)
+            if (tournament.random_cv_enabled && tournament.random_cv_summary) {
+                const summary = tournament.random_cv_summary;
+                html += `
+                    <div class="random-cv-trace" style="margin-bottom: 20px; padding: 20px; background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: 8px;">
+                        <h3 style="margin-top: 0; margin-bottom: 15px; font-size: 1.1em; display: flex; align-items: center;">
+                            <i class="fas fa-search-plus" style="margin-right: 10px; color: var(--primary-color);"></i>
+                            Weight Optimization (grid search)
+                        </h3>
+                        <!-- ... (Keep existing random CV logic) ... -->
+                         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-bottom: 20px;">
+                            <div>
+                                <div style="font-size: 0.85em; color: var(--text-secondary); margin-bottom: 5px;">Objective</div>
+                                <div style="font-weight: 500;">${escapeHtml(summary.objective)}</div>
+                            </div>
+                            <div>
+                                <div style="font-size: 0.85em; color: var(--text-secondary); margin-bottom: 5px;">Best Score</div>
+                                <div style="font-weight: 500;">${summary.best_score.toFixed(2)}</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            // 2. Tabs Generation (modes computed in the header section above)
+            html += `<div class="tabs">`;
+            html += `<div class="tab active" data-action="switchDetailTab" data-arg="leaderboard">Overall Leaderboard</div>`;
+            if (bracket && bracket.length > 1) html += `<div class="tab" data-action="switchDetailTab" data-arg="rounds">Round by Round</div>`;
+
+            // Add a tab for each mode
+            modes.forEach((mode, idx) => {
+                const modeName = mode.charAt(0).toUpperCase() + mode.slice(1);
+                html += `<div class="tab" data-action="switchDetailTab" data-arg="mode_${idx}">${escapeHtml(modeName)} Mode</div>`;
+            });
+            
+            html += `</div>`;
+            
+            // Weights saved with this result's ranking (older results: all points).
+            const wWin = rankSpec.weights.win_rate;
+            const wCoop = rankSpec.weights.cooperation;
+            const wPts = rankSpec.weights.points;
+            const pct = (x) => Math.round(x * 100);
+
+            html += `
+                <div id="leaderboardTab" class="tab-content active">
+                    <h3>Final Leaderboard</h3>
+                    ${snapshotLineHtml(tournament.gallery_source)}
+                    ${disqualifiedHtml(collectDisqualified(tournament))}
+                    <div style="background: rgba(0,0,0,0.18); border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; font-size: 0.9em; line-height: 1.5;">
+                        ${isElim || hasStages ? rankEsc(RANK_ELIMINATION_NOTE) + ' Numbers below are from the last round each player played. ' : ''}${rankEsc(describeRanking(rankSpec, rankMode))}
+                        ${useWeights ? `Weights for this run: Win <strong>${pct(wWin)}%</strong>, Coop <strong>${pct(wCoop)}%</strong>,
+                        Points <strong>${pct(wPts)}%</strong>. Hover a score to see that row's breakdown.` : ''}
+                    </div>
+                    <table class="leaderboard-table">
+                        <thead>
+                            <tr>
+                                <th title="Final ranking position">Rank</th>
+                                <th title="Strategy name">Strategy</th>
+                                ${useWeights ? `<th title="(win_rate*W_win + cooperation*W_coop + points*W_points) * 100. Hover a cell for the row's breakdown.">Weighted Score</th>` : `<th title="Total points over all matches">Total Points</th>`}
+                                <th title="Average points scored per round (a throughput proxy)">Avg Points</th>
+                                <th title="Matches won (head-to-head)">Wins</th>
+                                <th title="Matches drawn">Draws</th>
+                                <th title="Matches lost">Losses</th>
+                                <th title="Cooperate moves, normalised across modes so random-length matches don't bias the count">Norm. Coops</th>
+                                <th title="Defect moves, normalised across modes">Norm. Defects</th>
+                                <th title="Share of moves that were Cooperate">Coop %</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+            `;
+            
+            rankedBoard.forEach((entry, index) => {
+                const rankClass = entry.rank <= 3 ? `rank-${entry.rank}` : '';
+                const weightedScoreDisplay = Number.isFinite(entry.weightedScore) ? entry.weightedScore.toFixed(1) : '-';
+                const avgPointsDisplay = Number.isFinite(entry.avgPointsPerRound) ? entry.avgPointsPerRound.toFixed(2) : '-';
+                const coopPctDisplay = Number.isFinite(entry.cooperation_percentage) ? entry.cooperation_percentage.toFixed(1) + '%' : '-';
+                const cooperations = entry.normalized_cooperates !== undefined ? entry.normalized_cooperates : (entry.cooperates !== undefined ? entry.cooperates : 0);
+                const defections = entry.normalized_defects !== undefined ? entry.normalized_defects : (entry.defects !== undefined ? entry.defects : 0);
+                // Per-row breakdown so the Weighted Score is fully traceable on hover.
+                const fmt = (x) => Number.isFinite(x) ? x.toFixed(3) : '0';
+                const scoreBreakdown = Number.isFinite(entry.weightedScore)
+                    ? `Weighted Score = (win_rate ${fmt(entry.winRateScore)}×${pct(wWin)}% + coop ${fmt(entry.cooperationScore)}×${pct(wCoop)}% + points ${fmt(entry.pointsScore)}×${pct(wPts)}%) × 100 = ${weightedScoreDisplay}`
+                    : 'No score available';
+
+                html += `
+                    <tr class="${rankClass}">
+                        <td title="${entry.rank_label.startsWith('=') ? 'Tied' : ''}"><strong>${escapeHtml(entry.rank_label)}</strong></td>
+                        <td><strong>${escapeHtml(entry.name)}</strong>${hasStages ? ` <small style="color: var(--text-secondary);">${escapeHtml(stageLabel(entry))}</small>` : ''}</td>
+                        ${useWeights
+                            ? `<td title="${escapeHtml(scoreBreakdown)}" style="cursor: help;"><strong style="color: var(--primary-muted);">${weightedScoreDisplay}</strong></td>`
+                            : `<td><strong style="color: var(--primary-muted);">${Number(entry.total_points ?? 0).toFixed(2)}</strong></td>`}
+                        <td>${avgPointsDisplay}</td>
+                        <td>${entry.wins || 0}</td>
+                        <td>${entry.draws || 0}</td>
+                        <td>${entry.losses || 0}</td>
+                        <td>${cooperations}</td>
+                        <td>${defections}</td>
+                        <td>${coopPctDisplay}</td>
+                    </tr>
+                `;
+            });
+            
+            html += `</tbody></table>
+                    ${isElim ? `<h3 style="margin-top: 24px;">Bracket</h3>${eliminationBracketHtml(tournament.bracket, {
+                        scoreLabel: 'points per round in that group',
+                        score: p => (typeof p.points_per_round === 'number') ? p.points_per_round.toFixed(2) : '',
+                    })}` : ''}
+                    <div class="chart-section">
+                        <h3 style="text-align: center; margin-bottom: 20px;">Strategy Performance Visualization</h3>
+                        <div id="pdCharts"></div>
+                    </div>
+                </div>`;
+
+            // Round by Round tab: every group of every bracket round as a table.
+            if (bracket && bracket.length > 1) {
+                html += `<div id="roundsTab" class="tab-content">
+                    <h3>Round by Round</h3>
+                    <p style="color: var(--text-secondary); margin: 0 0 8px;">Each round splits the players still in into groups. The top of each group, plus the best next-placed players across groups (wildcards), move on to the next round.</p>
+                    ${roundByRoundHtml(bracket)}
+                </div>`;
+            }
+
+            // Mode Tabs (Simplified logic to ensure tab structure exists).
+            // Per-mode "Avg Points" uses the SAME pooled raw per-round average as the Overall
+            // leaderboard (mode_raw_points / mode total_moves) so a single-mode tab matches the
+            // Overall row exactly; coop/defect counts use the same normalised basis as Overall.
+            // Falls back to the older mode_points / raw counts when those fields are absent
+            // (e.g. N-Player, where the two definitions already coincide).
+            const modeAvg = (entry, mode) => {
+                const st = entry.mode_stats && entry.mode_stats[mode];
+                const raw = entry.mode_raw_points && entry.mode_raw_points[mode];
+                if (raw !== undefined && raw !== null && st && st.total_moves > 0) return raw / st.total_moves;
+                return entry.mode_points ? (entry.mode_points[mode] || 0) : 0;
+            };
+            const modeCount = (entry, mode, kind) => {
+                const st = entry.mode_stats && entry.mode_stats[mode];
+                if (!st) return '-';
+                const norm = kind === 'coop' ? st.norm_cooperates : st.norm_defects;
+                if (norm !== undefined && norm !== null) return norm;
+                const raw = kind === 'coop' ? st.cooperates : st.defects;
+                return raw !== undefined && raw !== null ? raw : '-';
+            };
+             modes.forEach((mode, idx) => {
+                const modeName = mode.charAt(0).toUpperCase() + mode.slice(1);
+                const hasModeData = (e) => !!((e.mode_points && mode in e.mode_points) || (e.mode_stats && e.mode_stats[mode]));
+                // Sort by this mode's Avg Points. In an elimination, the round reached still
+                // comes first, like the overall board. Ties keep the overall board's order.
+                const modeLeaderboard = [...rankedBoard].sort((a, b) => {
+                    if (hasStages) {
+                        const s = (b.stage_reached || 0) - (a.stage_reached || 0);
+                        if (s) return s;
+                    }
+                    return modeAvg(b, mode) - modeAvg(a, mode);
+                });
+                const anyModeData = leaderboard.some(hasModeData);
+
+                html += `
+                    <div id="mode_${idx}Tab" class="tab-content">
+                        <h3>${escapeHtml(modeName)} Mode Results</h3>
+                        ${!anyModeData ? `<p style="color: var(--text-secondary);">No ${escapeHtml(modeName)} numbers were saved with this result. ${escapeHtml(RERUN_HINT)}</p>` : `
+                        ${hasStages ? `<p style="color: var(--text-secondary); margin: 0 0 8px;">${escapeHtml(RANK_ELIMINATION_NOTE)} Numbers are from the last round each player played.</p>` : ''}
+                        <table class="leaderboard-table">
+                            <thead>
+                                <tr>
+                                    <th>Rank</th>
+                                    <th>Strategy</th>
+                                    ${hasStages ? '<th title="Last bracket round this player played">Round Reached</th>' : ''}
+                                    <th>Avg Points</th>
+                                    <th>Coops</th>
+                                    <th>Defects</th>
+                                </tr>
+                            </thead>
+                            <tbody>`}
+                `;
+
+                if (anyModeData) modeLeaderboard.forEach((entry, rank) => {
+                    const rankClass = rank < 3 ? `rank-${rank + 1}` : '';
+                    const modeAvgPoints = hasModeData(entry) ? modeAvg(entry, mode) : NaN;
+
+                    html += `
+                        <tr class="${rankClass}">
+                            <td>${rank + 1}</td>
+                            <td>${escapeHtml(entry.name)}</td>
+                            ${hasStages ? `<td>${escapeHtml(stageLabel(entry))}</td>` : ''}
+                            <td>${Number.isFinite(modeAvgPoints) ? modeAvgPoints.toFixed(2) : '-'}</td>
+                            <td>${modeCount(entry, mode, 'coop')}</td>
+                            <td>${modeCount(entry, mode, 'defect')}</td>
+                        </tr>
+                    `;
+                });
+                html += anyModeData ? `</tbody></table></div>` : `</div>`;
+             });
+
+            detailsDiv.innerHTML = html;
+
+            // Attach event listeners for copy buttons
+            detailsDiv.querySelectorAll('[data-action="copy-tournament-id"], [data-action="copy-hash"]').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    copyToClipboard(this.getAttribute('data-id'), this);
+                });
+            });
+
+            // Attach event listener for delete button
+            const deleteBtn = detailsDiv.querySelector('[data-action="delete-tournament"]');
+            if (deleteBtn) {
+                deleteBtn.addEventListener('click', function() {
+                    deleteTournament(this.getAttribute('data-id'));
+                });
+            }
+
+            const deleteNPlayerBtn = detailsDiv.querySelector('[data-action="delete-nplayer-tournament"]');
+            if (deleteNPlayerBtn) {
+                deleteNPlayerBtn.addEventListener('click', function() {
+                    deleteNPlayerTournament(this.getAttribute('data-id'));
+                });
+            }
+
+            // Chart creation logic — the upgraded multi-chart PD view (bar, scatter, radar,
+            // per-mode bar, head-to-head matrix). Mirrors the OS-sim results view.
+            if (tournament && leaderboard.length) {
+                setTimeout(() => {
+                    try {
+                        renderPDResults('pdCharts', tournament);
+                    } catch (err) {
+                        console.error('Charts failed for this result:', err);
+                        const el = document.getElementById('pdCharts');
+                        if (el) el.innerHTML = `<p style="color: var(--text-secondary); text-align: center;">The charts could not be drawn for this result. ${escapeHtml(RERUN_HINT)}</p>`;
+                    }
+                }, 300);
+            }
+        }
+        
+        function deleteTournament(id) {
+            const confirmId = prompt(`WARNING: This action is permanent.\nTo confirm deletion, please type the tournament ID:\n${id}`);
+            if (confirmId === id) {
+                fetch(`/admin/api/tournament/${id}/delete`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ confirm_id: id })
+                })
+                .then(readJsonOrRedirect)
+                .then(data => {
+                    if (data.success) {
+                        alert('Tournament deleted successfully.');
+                        closeTournamentModal();
+                        loadTournaments();
+                    } else {
+                        alert('Error: ' + data.error);
+                    }
+                })
+                .catch(err => alert('Request failed: ' + err));
+            } else if (confirmId !== null) {
+                alert('ID did not match. Deletion cancelled.');
+            }
+        }
+
+        /* --- N-Player Tournament Functions --- */
+
+        function normalizeNPlayerTournamentForModal(t) {
+            // Unify fields to match 1v1 schema expected by displayTournamentDetails
+            const id = normalizeId(t.id || t.tournament_id || t.doc_id);
+            const name = t.name || (t.config && t.config.name) || 'N-Player Tournament';
+            
+            // Winner resolution
+            let winner = t.winner || '-';
+            if ((!winner || winner === '-') && t.leaderboard && t.leaderboard.length > 0) {
+                winner = t.leaderboard[0].strategy_name || t.leaderboard[0].name;
+            } else if ((!winner || winner === '-') && t.results && t.results.ranking && t.results.ranking.length > 0) {
+                winner = t.results.ranking[0].strategy_name;
+            }
+
+            // Participant count (number of strategies/participants in the tournament)
+            const tournament_info = t.tournament_info || {};
+            let participant_count = t.participant_count || 0;
+            if (!participant_count && tournament_info && tournament_info.n_strategies) participant_count = tournament_info.n_strategies;
+            if (!participant_count && Array.isArray(t.participants)) participant_count = t.participants.length;
+            if (!participant_count && Array.isArray(t.leaderboard)) participant_count = t.leaderboard.length;
+
+            // Rounds
+            const rounds = t.rounds || tournament_info.rounds || (t.config && t.config.rounds) || null;
+
+            // Modes
+            let modes = t.modes || tournament_info.modes || (t.config && t.config.modes) || [];
+            if (!Array.isArray(modes)) modes = []; // empty: displayTournamentDetails reads them from the rows
+            
+            // Leaderboard normalization
+            let leaderboard = [];
+            if (t.leaderboard) {
+                leaderboard = t.leaderboard.map(e => ({
+                    // Spread first so our normalized fields win.
+                    ...e,
+                    name: e.strategy_name || e.name,
+                    wins: e.wins || 0,
+                    draws: e.draws || 0,
+                    losses: e.losses || 0,
+                    cooperation_percentage: e.cooperation_percentage || 0,
+                    total_points: e.total_score !== undefined ? e.total_score : (e.total_points || 0),
+                    total_moves: e.total_moves || (e.matches_played * rounds) || 1,
+                    matches_played: e.matches_played || 0,
+                }));
+            } else if (t.results && t.results.ranking) {
+                leaderboard = t.results.ranking.map(e => ({
+                    ...e,
+                    name: e.strategy_name,
+                    wins: 0,
+                    draws: 0,
+                    losses: 0,
+                    cooperation_percentage: 0,
+                    total_points: e.total_score,
+                    total_moves: rounds || 1,
+                    matches_played: 1,
+                }));
+            }
+
+            return {
+                ...t,
+                id: id,
+                name: name,
+                winner: winner,
+                participant_count: participant_count,
+                total_matches: t.total_matches || (t.matches ? t.matches.length : 0),
+                rounds: rounds,
+                weights: t.weights || null,
+                leaderboard: leaderboard,
+                run_date: t.created_at || t.run_date,
+                modes: modes,
+                is_nplayer: true
+            };
+        }
+
+        function loadNPlayerTournaments() {
+            fetch('/api/nplayer/tournaments')
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    nPlayerTournaments = data.tournaments;
+                    displayNPlayerTournaments(nPlayerTournaments);
+                    document.getElementById('nplayerTournamentsLoading').style.display = 'none';
+                } else {
+                    document.getElementById('nplayerTournamentsLoading').textContent = 'Error: ' + data.error;
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                document.getElementById('nplayerTournamentsLoading').textContent = 'Error loading N-player tournaments';
+            });
+        }
+
+        function displayNPlayerTournaments(tournaments) {
+            const container = document.getElementById('nplayerTournamentsContainer');
+            
+            if (tournaments.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <h3>No N-Player Tournaments</h3>
+                        <p>No N-player tournaments recorded yet.</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            container.innerHTML = '';
+            
+            tournaments.forEach(tournament => {
+                const effectiveId = normalizeId(tournament.id || tournament.tournament_id || tournament.doc_id);
+                let runDate = 'Unknown';
+                 if (tournament.created_at) {
+                    try {
+                        const dateObj = new Date(tournament.created_at);
+                        if (!isNaN(dateObj.getTime())) {
+                            runDate = dateObj.toLocaleString();
+                        }
+                    } catch (e) {}
+                }
+
+                // Resolve title (name → n-player label → id) and winner (with fallbacks).
+                let cardTitle = `N-Player: ${safeText(effectiveId).substring(0,8)}`;
+                if (tournament.name) cardTitle = tournament.name;
+                else if (tournament.config && tournament.config.n_players) cardTitle = `${tournament.config.n_players}-Player Game`;
+
+                let winnerName = rankedWinner(tournament, 'nplayer') || tournament.winner || '-';
+                if ((!winnerName || winnerName === '-') && tournament.leaderboard && tournament.leaderboard.length > 0) {
+                     winnerName = tournament.leaderboard[0].strategy_name || tournament.leaderboard[0].name;
+                }
+                if ((!winnerName || winnerName === '-') && tournament.results && tournament.results.ranking && tournament.results.ranking.length > 0) {
+                     winnerName = tournament.results.ranking[0].strategy_name;
+                }
+                const rounds = resolveResultShape(tournament).rounds ?? '—';
+                const npCount = tournament.participant_count
+                    || (Array.isArray(tournament.participants) ? tournament.participants.length : null)
+                    || (Array.isArray(tournament.leaderboard) ? tournament.leaderboard.length : null);
+
+                // Compact card (shared style): bold title + single gray subline.
+                const subline = `<strong style="color:var(--text-primary);">${escapeHtml(winnerName)}</strong>`
+                    + (npCount ? ` · ${escapeHtml(String(npCount))} players` : '')
+                    + ` · ${escapeHtml(String(rounds))} rounds`
+                    + ` · ${escapeHtml(runDate)}`;
+                container.insertAdjacentHTML('beforeend', buildHistoryCard(
+                    `data-action="viewNPlayerTournament" data-arg="${escapeHtml(effectiveId)}"`, cardTitle, subline));
+            });
+        }
+
+        function viewNPlayerTournament(id) {
+            const safeId = normalizeId(id);
+            if (!safeId) {
+                alert('Invalid tournament ID');
+                return;
+            }
+
+            fetch(`/api/nplayer/tournament/${safeId}`)
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    // Force ID propagation to ensure it's always available
+                    data.tournament.id = normalizeId(data.tournament.id || safeId);
+                    
+                    // N-Player normalization for shared modal
+                    const normalized = normalizeNPlayerTournamentForModal(data.tournament);
+                    displayTournamentDetails(normalized);
+                    document.getElementById('tournamentModal').style.display = 'block';
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            })
+            .catch(err => console.error(err));
+        }
+
+        function deleteNPlayerTournament(id) {
+             const confirmId = prompt(`Type ID to confirm N-Player delete:\n${id}`);
+             if (confirmId === id) {
+                 fetch(`/admin/api/nplayer/tournament/${id}/delete`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ confirm_id: id })
+                 })
+                 .then(readJsonOrRedirect)
+                 .then(data => {
+                     if (data.success) {
+                         alert('Deleted.');
+                         closeTournamentModal();
+                         loadNPlayerTournaments();
+                     } else {
+                         alert('Error: ' + data.error);
+                     }
+                 });
+             }
+        }
+
+        let currentTournamentData = null;
+
+        // OS-sim chart helpers (simChartInstances, simEntries, createSimulationComparisonChart)
+        // now live in static/js/os_sim_render.js (shared with the practice & admin OS-sim tabs).
+
+        // Top-level listing tabs (1v1 / N-Player / OS Simulation) on the results page.
+        function switchListTab(tabName) {
+            document.querySelectorAll('.results-section > .tabs .tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('#list1v1Tab, #listNplayerTab, #listOSSimTab').forEach(c => c.classList.remove('active'));
+            document.querySelectorAll('.results-section > .tabs .tab').forEach(t => {
+                if (t.dataset.arg === tabName) t.classList.add('active');
+            });
+            const content = document.getElementById(tabName + 'Tab');
+            if (content) content.classList.add('active');
+            if (tabName === 'listOSSim') { loadOSSimulations(); loadOSSimSchedule(); }
+        }
+
+        // ---- OS Simulation listing (Results page) ----
+        function loadOSSimSchedule() {
+            const container = document.getElementById('osSimScheduleContainer');
+            const loading = document.getElementById('osSimScheduleLoading');
+            if (loading) loading.style.display = 'block';
+            fetch('/api/os-simulation/schedule')
+                .then(r => r.json())
+                .then(data => {
+                    if (loading) loading.style.display = 'none';
+                    const items = (data && data.schedules) || [];
+                    if (!items.length) {
+                        container.innerHTML = '<div style="text-align:center; color: var(--text-secondary); padding: 16px;">No upcoming OS simulations.</div>';
+                        return;
+                    }
+                    container.innerHTML = items.map(s => {
+                        const when = s.scheduled_for ? new Date(s.scheduled_for).toLocaleString() : '';
+                        return `<div style="border:1px solid var(--border-color); border-radius:8px; padding:12px 15px; margin-bottom:10px;">
+                            <strong>${escapeHtml(s.name || 'OS Simulation')}</strong>
+                            <div style="font-size:0.9em; color:var(--text-secondary);">${escapeHtml(String(s.num_cores ?? ''))} cores · ${escapeHtml(s.scheduler || '')} · ${escapeHtml(s.core_assignment_mode || '')} · reveals ${escapeHtml(when)}</div>
+                        </div>`;
+                    }).join('');
+                })
+                .catch(() => { if (loading) loading.style.display = 'none'; container.innerHTML = '<div style="color: var(--danger-color);">Error loading schedule</div>'; });
+        }
+
+        let osSimulationsById = {};
+        function loadOSSimulations() {
+            const container = document.getElementById('osSimulationsContainer');
+            const loading = document.getElementById('osSimulationsLoading');
+            if (loading) loading.style.display = 'block';
+            fetch('/api/os-simulations')
+                .then(r => r.json())
+                .then(data => {
+                    if (loading) loading.style.display = 'none';
+                    if (data.error) { container.innerHTML = `<div style="color: var(--danger-color);">${escapeHtml(data.error)}</div>`; return; }
+                    const sims = data.simulations || [];
+                    osSimulationsById = {};
+                    if (!sims.length) {
+                        container.innerHTML = '<div style="text-align:center; color: var(--text-secondary); padding: 20px;">No OS simulations recorded yet.</div>';
+                        return;
+                    }
+                    container.innerHTML = sims.map(s => {
+                        osSimulationsById[s.id] = s;
+                        const cfg = s.core_simulation_config || {};
+                        const when = s.created_at ? new Date(s.created_at).toLocaleString() : '';
+                        const mode = (s.core_assignment_mode || cfg.core_assignment_mode || 'homogeneous');
+                        const subline = `${escapeHtml(String(s.num_cores ?? cfg.num_cores ?? ''))} cores`
+                            + ` · ${escapeHtml(s.scheduler || cfg.scheduler || '')}`
+                            + ` · ${escapeHtml(mode)}`
+                            + (when ? ` · ${escapeHtml(when)}` : '');
+                        return buildHistoryCard(
+                            `data-action="showOSSimulationDetails" data-arg="${escapeHtml(s.id)}"`,
+                            s.name || 'OS Simulation', subline);
+                    }).join('');
+                })
+                .catch(() => { if (loading) loading.style.display = 'none'; container.innerHTML = '<div style="color: var(--danger-color);">Error loading OS simulations</div>'; });
+        }
+
+        function showOSSimulationDetails(id) {
+            const sim = osSimulationsById[id];
+            if (!sim) return;
+            const modal = document.getElementById('tournamentModal');
+            const details = document.getElementById('tournamentDetails');
+            const cfg = sim.core_simulation_config || {};
+            const isElim = osIsElimination(sim);
+            const isHet = isElim || !!(sim.core_simulation_heterogeneous
+                && Array.isArray(sim.core_simulation_heterogeneous.results)
+                && sim.core_simulation_heterogeneous.results.length);
+            const scheduler = sim.scheduler || cfg.scheduler || 'round_robin';
+            const schedLabel = (typeof OS_SIM_SCHEDULER_LABELS !== 'undefined' && OS_SIM_SCHEDULER_LABELS[scheduler]) || scheduler;
+            const numCores = sim.num_cores ?? cfg.num_cores ?? '—';
+            const participantCount = Array.isArray(sim.participants) ? sim.participants.length : '—';
+
+            // Winner = the top entry under the ranking saved with the result (older results: the
+            // itinerary default, lowest average response time).
+            let topLabel = '—';
+            try {
+                const entries = rankedSimEntries(sim, 'avg');
+                if (entries.length) topLabel = entries[0].label;
+            } catch (e) {}
+
+            let when = '—';
+            if (sim.created_at) { try { when = new Date(sim.created_at).toLocaleString(); } catch (e) {} }
+
+            const metaItems = [
+                { label: 'Winner', badge: topLabel },
+                { label: 'Participants', value: `${participantCount} strategies` },
+                { label: 'Scheduler', value: schedLabel },
+                { label: 'Cores', value: numCores },
+                { label: 'Run Date', value: when },
+            ];
+            const configItems = [
+                { label: 'Assignment', value: isElim ? 'Heterogeneous, elimination'
+                    : (isHet ? 'Heterogeneous, legacy' : 'Homogeneous') },
+            ];
+            if (isElim) {
+                const het = sim.core_simulation_heterogeneous;
+                configItems.push({ label: 'Bracket', value: `${(het.bracket || []).length} rounds` });
+            } else if (isHet) {
+                // Say whether every combination ran: a sampled run only covered part of the space.
+                const het = sim.core_simulation_heterogeneous;
+                const total = het.total_combinations || het.evaluated;
+                const value = het.sampled ? `${het.evaluated} of ${total} (sampled)`
+                    : (het.evaluated < total ? `${het.evaluated} of ${total} (rest held a disqualified strategy)`
+                                             : `${het.evaluated} (all)`);
+                configItems.push({ label: 'Combinations', value });
+            }
+            const actionsHtml = (isAdmin && sim.id)
+                ? `<button class="btn btn-danger" id="osDeleteBtn"><i class="fas fa-trash"></i> Delete Results</button>`
+                : '';
+
+            // Shared header (identical chrome to the tournament card) + the OS-sim body below it.
+            details.innerHTML = buildResultsHeader({
+                name: sim.name || 'OS Simulation', idText: sim.id, metaItems, configItems, actionsHtml,
+            }) + snapshotLineHtml(sim.gallery_source) + disqualifiedHtml(collectDisqualified(sim));
+
+            // Elimination with more than a final: an Overall tab and a Round by Round tab,
+            // the same layout as the N-Player elimination results.
+            const osBracket = isElim ? (sim.core_simulation_heterogeneous.bracket || []) : [];
+            if (osBracket.length > 1) {
+                details.innerHTML += `<div class="tabs">
+                        <div class="tab active" data-action="switchDetailTab" data-arg="osOverall">Overall Leaderboard</div>
+                        <div class="tab" data-action="switchDetailTab" data-arg="osRounds">Round by Round</div>
+                    </div>
+                    <div id="osOverallTab" class="tab-content active"><div id="osSimBody"></div></div>
+                    <div id="osRoundsTab" class="tab-content">
+                        <h3>Round by Round</h3>
+                        <p style="color: var(--text-secondary); margin: 0 0 8px;">Each round splits the strategies still in into groups of ${escapeHtml(numCores)}, one strategy per core. Inside a group the cores are ranked by the result's ranking (by default lowest average response time). The top of each group, plus the best next-placed strategies across groups (wildcards), move on.</p>
+                        ${osRoundByRoundHtml(osBracket)}
+                    </div>`;
+            } else {
+                details.innerHTML += `<div id="osSimBody"></div>`;
+            }
+            renderOSSimulation(document.getElementById('osSimBody'), sim, { header: false });
+
+            // Wire the delete + copy-ID buttons (the shared header emits data-action="copy-tournament-id").
+            const delBtn = details.querySelector('#osDeleteBtn');
+            if (delBtn) delBtn.addEventListener('click', () => deleteOSSimulation(sim.id));
+            details.querySelectorAll('[data-action="copy-tournament-id"]').forEach(btn => {
+                btn.addEventListener('click', function() { copyToClipboard(this.getAttribute('data-id'), this); });
+            });
+            modal.style.display = 'block';
+        }
+
+        function deleteOSSimulation(id) {
+            const confirmId = prompt(`WARNING: This action is permanent.\nTo confirm deletion, please type the simulation ID:\n${id}`);
+            if (confirmId === id) {
+                fetch(`/admin/api/os-simulation/${id}/delete`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ confirm_id: id })
+                })
+                .then(readJsonOrRedirect)
+                .then(data => {
+                    if (data.success) {
+                        alert('OS simulation deleted successfully.');
+                        closeTournamentModal();
+                        loadOSSimulations();
+                    } else {
+                        alert('Error: ' + data.error);
+                    }
+                })
+                .catch(err => alert('Request failed: ' + err));
+            } else if (confirmId !== null) {
+                alert('ID did not match. Deletion cancelled.');
+            }
+        }
+
+        function switchDetailTab(tabName) {
+            document.querySelectorAll('#tournamentModal .tab').forEach(tab => tab.classList.remove('active'));
+            document.querySelectorAll('#tournamentModal .tab-content').forEach(content => content.classList.remove('active'));
+
+            const tabs = document.querySelectorAll('#tournamentModal .tab');
+            for(let tab of tabs) {
+                if(tab.dataset.arg === tabName) {
+                    tab.classList.add('active');
+                    break;
+                }
+            }
+            
+            const content = document.getElementById(tabName + 'Tab');
+            if(content) content.classList.add('active');
+
+            if (tabName === 'leaderboard' && currentTournamentData && currentTournamentData.leaderboard) {
+                setTimeout(() => { try { renderPDResults('pdCharts', currentTournamentData); } catch (err) { console.error(err); } }, 100);
+            }
+        }
+
+        function closeTournamentModal() {
+            document.getElementById('tournamentModal').style.display = 'none';
+        }
+        
+        window.addEventListener('click', function(event) {
+            const modal = document.getElementById('tournamentModal');
+            if (event.target === modal) {
+                modal.style.display = 'none';
+            }
+        });
+    </script>
+</body>
+</html>

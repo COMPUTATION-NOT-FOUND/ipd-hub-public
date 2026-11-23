@@ -1,0 +1,9 @@
+Flask
+firebase-admin
+Flask-Limiter
+requests
+gunicorn
+waitress
+python-dotenv
+pytest
+pytest-cov

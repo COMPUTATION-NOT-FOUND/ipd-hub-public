@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Strategy Hub - Prisoner's Dilemma</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        .hub-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        @media (max-width: 860px) { .hub-grid { grid-template-columns: 1fr; } }
+        .hub-list { list-style: none; padding: 0; margin: 0; }
+        .hub-item {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 12px; border: 1px solid var(--border-color);
+            border-radius: var(--radius-sm); margin-bottom: 8px; gap: 10px;
+        }
+        .hub-item .meta { font-family: var(--font-mono); font-size: 0.85rem; opacity: 0.8; }
+        .hub-msg { padding: 10px 12px; border-radius: var(--radius-sm); margin: 10px 0; display: none; }
+        .hub-msg.ok { background: color-mix(in srgb, var(--color-success) 15%, transparent); border: 1px solid var(--success-color); }
+        .hub-msg.err { background: color-mix(in srgb, var(--color-danger) 15%, transparent); border: 1px solid var(--danger-color); }
+        .hub-field { display: block; width: 100%; margin-bottom: 10px; }
+        textarea.hub-field { min-height: 220px; font-family: var(--font-mono); }
+    </style>
+</head>
+<body>
+    {% include 'navbar.html' %}
+    <div class="container" style="max-width: 980px; margin: 0 auto; padding: 8px 16px 40px;">
+        <div class="card">
+            <h2 style="font-family: var(--font-mono);"><i class="fas fa-share-nodes"></i> Strategy Hub</h2>
+            <p>Browse the strategies submitted on the website and <strong>import</strong> one into your
+            practice editor to play against it. Imported code is screened by this machine's sandbox
+            before it is handed back to you. To <em>submit your own</em> strategy, log in on the website
+            &mdash; uploads happen there, not here.</p>
+
+            {% if not hub_enabled %}
+            <div class="hub-msg err" style="display:block;">
+                <i class="fas fa-triangle-exclamation"></i> The website is not configured. Set
+                <code>HUB_BASE_URL</code> (and <code>HUB_API_TOKEN</code>) in your <code>.env</code> and restart.
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Gallery -->
+        <div class="card">
+            <h3 style="display:flex; justify-content:space-between; align-items:center;">
+                <span><i class="fas fa-list"></i> Submitted strategies</span>
+                <button id="refreshBtn" class="btn-primary"><i class="fas fa-rotate"></i> Refresh</button>
+            </h3>
+            <ul id="hubList" class="hub-list"><li class="meta">Click "Refresh" to load.</li></ul>
+        </div>
+
+        <!-- Imported code panel -->
+        <div class="card" id="importPanel" style="display:none;">
+            <h3><i class="fas fa-download"></i> Imported: <span id="importName"></span></h3>
+            <p>Screened and accepted by this machine's sandbox. Copy it into the Practice editor to play
+            against it.</p>
+            <textarea id="importCode" class="hub-field" readonly></textarea>
+            <button id="copyBtn" class="btn-primary"><i class="fas fa-copy"></i> Copy code</button>
+        </div>
+
+        <div id="hubMsg" class="hub-msg"></div>
+    </div>
+
+    <script nonce="{{ csp_nonce }}">
+        const HUB_ENABLED = {{ 'true' if hub_enabled else 'false' }};
+
+        function showMsg(text, ok) {
+            const el = document.getElementById('hubMsg');
+            el.textContent = text;
+            el.className = 'hub-msg ' + (ok ? 'ok' : 'err');
+            el.style.display = 'block';
+        }
+
+        async function refreshList() {
+            const list = document.getElementById('hubList');
+            list.innerHTML = '<li class="meta">Loading…</li>';
+            try {
+                const resp = await fetch('/hub/list');
+                const data = await resp.json();
+                if (!resp.ok) { throw new Error(data.error || 'Failed to load'); }
+                const strategies = data.strategies || [];
+                if (!strategies.length) { list.innerHTML = '<li class="meta">No strategies submitted yet.</li>'; return; }
+                list.innerHTML = '';
+                for (const s of strategies) {
+                    const li = document.createElement('li');
+                    li.className = 'hub-item';
+                    const info = document.createElement('div');
+                    const name = document.createElement('div');
+                    name.textContent = s.name || '(unnamed)';
+                    const meta = document.createElement('div');
+                    meta.className = 'meta';
+                    meta.textContent = s.author ? 'by ' + s.author : '';
+                    info.appendChild(name); info.appendChild(meta);
+                    const btn = document.createElement('button');
+                    btn.className = 'btn-primary';
+                    btn.innerHTML = '<i class="fas fa-download"></i> Import';
+                    btn.addEventListener('click', () => importStrategy(s.id));
+                    li.appendChild(info); li.appendChild(btn);
+                    list.appendChild(li);
+                }
+            } catch (e) {
+                list.innerHTML = '<li class="meta">—</li>';
+                showMsg(e.message, false);
+            }
+        }
+
+        async function importStrategy(id) {
+            try {
+                const resp = await fetch('/hub/import/' + encodeURIComponent(id), { method: 'POST' });
+                const data = await resp.json();
+                if (!resp.ok) { throw new Error(data.error || 'Import failed'); }
+                document.getElementById('importName').textContent = data.name;
+                document.getElementById('importCode').value = data.code;
+                document.getElementById('importPanel').style.display = 'block';
+                showMsg('Imported "' + data.name + '" — passed the local sandbox.', true);
+            } catch (e) { showMsg(e.message, false); }
+        }
+
+        document.getElementById('refreshBtn').addEventListener('click', refreshList);
+        document.getElementById('copyBtn').addEventListener('click', () => {
+            const ta = document.getElementById('importCode');
+            ta.select();
+            navigator.clipboard.writeText(ta.value).then(() => showMsg('Copied to clipboard.', true));
+        });
+
+        if (HUB_ENABLED) { refreshList(); }
+    </script>
+</body>
+</html>

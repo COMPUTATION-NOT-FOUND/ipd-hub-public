@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Announcements - Prisoner's Dilemma</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% include '_doc_styles.html' %}
+</head>
+<body>
+    {% include 'navbar.html' %}
+    <div class="doc-page">
+        <h1>Prisoner's Dilemma Tournament</h1>
+        <p class="doc-sub">Schedule, round settings and news. New to the game? Start with the <a href="/faq">FAQ</a>.</p>
+
+        {% if not submissions_open %}
+        <div class="doc-note doc-warn"><strong><i class="fas fa-lock"></i> Submissions are closed right now.</strong>
+            {{ submissions_message }}</div>
+        {% endif %}
+
+        <div class="card">
+            <h2><i class="fas fa-bullhorn"></i> Announcements</h2>
+            {% if can_post %}
+            <details class="faq" id="newPostBox">
+                <summary>Post an announcement</summary>
+                <div class="doc-form">
+                    <input type="text" id="postTitle" maxlength="120" placeholder="Title">
+                    <textarea id="postBody" maxlength="4000" placeholder="What players need to know. Plain text; new lines are kept."></textarea>
+                    <label><input type="checkbox" id="postPinned"> Pin to the top</label>
+                    <div style="margin-top:8px;">
+                        <button class="btn-success" id="postSave"><i class="fas fa-paper-plane"></i> Post</button>
+                        <button class="btn-secondary" id="postCancel" style="display:none;">Cancel edit</button>
+                    </div>
+                    <div class="doc-msg" id="postMsg"></div>
+                </div>
+            </details>
+            {% endif %}
+            {% if posts %}
+                {% for p in posts %}
+                <div class="post" data-id="{{ p.id }}">
+                    <strong>{% if p.pinned %}<i class="fas fa-thumbtack" title="Pinned"></i> {% endif %}{{ p.title }}</strong>
+                    <span class="post-meta">{{ p.when }}</span>
+                    {% if can_post %}
+                    <span class="post-tools">
+                        <button class="btn-secondary" data-edit="{{ p.id }}">Edit</button>
+                        <button class="btn-danger" data-delete="{{ p.id }}">Delete</button>
+                    </span>
+                    {% endif %}
+                    <p class="post-body">{{ p.body }}</p>
+                </div>
+                {% endfor %}
+            {% else %}
+                <p class="text-muted">No announcements yet.</p>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <h2><i class="fas fa-calendar-days"></i> Schedule</h2>
+            {% if sc.SCHEDULE %}
+        <div class="doc-scroll">
+            <table class="doc-table">
+                <tr><th>When</th><th>Round</th><th>What happens</th></tr>
+                {% for row in sc.SCHEDULE %}
+                <tr class="{{ 'doc-now' if row.key == current else '' }}">
+                    <td>{{ sc.format_days(row) }}</td>
+                    <td><span class="doc-badge {{ '' if row.level else 'muted' }}">{{ row.name }}</span>
+                        {% if row.level %}<br><small class="text-muted">{{ row.level }}</small>{% endif %}
+                        {% if row.key == current %}<br><small><strong>Happening now</strong></small>{% endif %}</td>
+                    <td>{{ row.what }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+            </div>
+        {% else %}
+        <p class="text-muted">No dates set yet.</p>
+        {% endif %}
+            <h3>Good to know</h3>
+            <ul>{% for t in sc.GOOD_TO_KNOW %}<li>{{ t }}</li>{% endfor %}</ul>
+            <p>Get the app from the <a href="{{ sc.APP_RELEASES_URL }}" target="_blank" rel="noopener">Releases page</a>.
+            Results appear on the <a href="/results">Results</a> page.</p>
+        </div>
+
+{% macro ranking_table(game) %}
+                <h3><i class="fas fa-trophy"></i> How each round is ranked</h3>
+                <div class="doc-scroll"><table class="doc-table">
+                    <tr><th>Round</th><th>Score</th>{% if game != 'os' %}<th>Weights</th>{% endif %}<th>Ties broken by</th></tr>
+                    {% for r in sc.ROUND_SETTINGS %}
+                    {% if r.released %}{% set rs = sc.ranking_summary(r.ranking[game], game) %}
+                    <tr class="{{ 'doc-now' if r.key == current else '' }}"><td>{{ r.name }}</td><td>{{ rs.score }}</td>
+                        {% if game != 'os' %}<td>{{ rs.weights }}</td>{% endif %}<td>{{ rs.ties }}</td></tr>
+                    {% else %}
+                    <tr><td>{{ r.name }}</td><td colspan="{{ 2 if game == 'os' else 3 }}"><em>To be released</em></td></tr>
+                    {% endif %}
+                    {% endfor %}
+                </table></div>
+                <p class="text-muted">If two strategies are still equal after every tie-break, the earlier entry stays ahead.</p>
+{% endmacro %}
+{% macro match_table(game) %}
+                <h3><i class="fas fa-hourglass-half"></i> How long a match lasts</h3>
+                <p>The discount factor is used in discounted mode: each round counts that much of the round before it.
+                The chance of one more round is used in stochastic mode: after every round the match goes on with that chance.</p>
+                <div class="doc-scroll"><table class="doc-table">
+                    <tr><th>Round</th><th>Discount factor</th><th>Chance of one more round</th></tr>
+                    {% for r in sc.ROUND_SETTINGS %}
+                    {% set ms = sc.match_summary((r.match or {}).get(game)) if r.released else None %}
+                    {% if ms %}
+                    <tr class="{{ 'doc-now' if r.key == current else '' }}"><td>{{ r.name }}</td><td>{{ ms.discount }}</td>
+                        <td>{{ ms.continue }} ({{ ms.continue_pct }}){% if ms.average %}, about {{ ms.average }} rounds on average{% endif %}</td></tr>
+                    {% else %}
+                    <tr><td>{{ r.name }}</td><td colspan="2"><em>To be released</em></td></tr>
+                    {% endif %}
+                    {% endfor %}
+                </table></div>
+{% endmacro %}
+        <div class="card" id="settings">
+            <h2><i class="fas fa-chess-board"></i> The games</h2>
+            <p>You submit one strategy and it plays all three games. The same 'C' or 'D' means something a
+            little different in each. The settings stay the same for the whole round, and your strategy can
+            read them while it plays, see <a href="/faq#meta">Using meta</a> in the FAQ.</p>
+
+            <div class="game-tabs" role="tablist">
+                <button class="game-tab is-active" role="tab" data-tab="intro"><i class="fas fa-circle-info"></i> Introduction</button>
+                <button class="game-tab" role="tab" data-tab="pd1v1"><i class="fas fa-people-arrows"></i> 1v1</button>
+                <button class="game-tab" role="tab" data-tab="nplayer"><i class="fas fa-users"></i> N-Player</button>
+                <button class="game-tab" role="tab" data-tab="ossim"><i class="fas fa-microchip"></i> OS Simulation</button>
+            </div>
+
+            <!-- ===== Introduction ===== -->
+            <div class="game-pane is-active" id="pane-intro" role="tabpanel">
+                <div class="game-split">
+                    <div>
+                        <h3>What is the Prisoner's Dilemma?</h3>
+                        <p>Two players each pick one move at the same time. They can cooperate (C) or defect (D).</p>
+                        <p>Defecting always earns you a little more in that one round. But if both players defect,
+                        both do worse than if they had both cooperated. That is the dilemma.</p>
+                        <p>When the game is played over and over, the real question becomes how to get the other
+                        player to keep cooperating without being taken advantage of.</p>
+                        <p>In this tournament your strategy is one small Python function. Every round it looks at
+                        what happened so far and returns 'C' or 'D'. Here is a famous one called Tit for Tat. It
+                        starts nice and then copies whatever the other player did last.</p>
+                        <pre><code>{{ sc.EXAMPLES['tit_for_tat'] }}</code></pre>
+                    </div>
+                    {% set m = sc.ROUND_SETTINGS[0].payoff_matrix %}
+                    <figure class="game-fig doc-scroll">
+                        <table class="doc-table matrix">
+                            <tr><th></th><th>They cooperate</th><th>They defect</th></tr>
+                            <tr><th>You cooperate</th>
+                                <td class="cell-good"><span class="you">You {{ m.CC[0] }}</span><br><span class="them">They {{ m.CC[1] }}</span><br><small>both do well</small></td>
+                                <td class="cell-mid"><span class="you">You {{ m.CD[0] }}</span><br><span class="them">They {{ m.CD[1] }}</span><br><small>you got betrayed</small></td></tr>
+                            <tr><th>You defect</th>
+                                <td class="cell-mid"><span class="you">You {{ m.DC[0] }}</span><br><span class="them">They {{ m.DC[1] }}</span><br><small>you betrayed them</small></td>
+                                <td class="cell-bad"><span class="you">You {{ m.DD[0] }}</span><br><span class="them">They {{ m.DD[1] }}</span><br><small>both do badly</small></td></tr>
+                        </table>
+                        <figcaption>The points table used in {{ sc.ROUND_SETTINGS[0].name }}</figcaption>
+                    </figure>
+                </div>
+
+                <h3>Where you have already played this game</h3>
+                <p>It turns up any time doing the selfish thing pays a little today, but everyone doing it makes life worse for all.</p>
+                <div class="icon-grid">
+                    {% for c in sc.REAL_LIFE %}
+                    <div class="icon-card">
+                        <i class="fas {{ c.icon }} icon-big"></i>
+                        <strong>{{ c.title }}</strong>
+                        <p>{{ c.text }}</p>
+                        <span class="doc-badge muted">Like {{ c.game }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <h3>What tends to win in the long run</h3>
+                <p>In 1980 Robert Axelrod ran computer tournaments much like ours. The winner was Tit for Tat, a
+                strategy only four lines long. The strategies that did well shared four habits.</p>
+                <div class="icon-grid four">
+                    {% for h in sc.HABITS %}
+                    <div class="icon-card centered">
+                        <i class="fas {{ h.icon }} icon-big"></i>
+                        <strong>{{ h.title }}</strong>
+                        <p>{{ h.text }}</p>
+                    </div>
+                    {% endfor %}
+                </div>
+                <p class="text-muted">Will these habits still win when the points change in later rounds? That is for your strategy to find out.</p>
+            </div>
+
+            <!-- ===== 1v1 ===== -->
+            <div class="game-pane" id="pane-pd1v1" role="tabpanel">
+                <div class="game-split">
+                    <div>
+                        <h3>1v1</h3>
+                        <p>Your strategy plays one other strategy for many rounds, then the next one, until it has
+                        played everyone. Each round both of you score from the points table.</p>
+                        <p>It runs in four ways. Standard has a fixed length. Discounted makes later rounds count
+                        less. Stochastic and random mean you never know when the match will end.</p>
+                        <p class="win-line"><i class="fas fa-trophy"></i> Highest total points wins</p>
+                    </div>
+                    <figure class="game-fig">
+                        <svg viewBox="0 0 300 150" class="game-svg" role="img" aria-label="You and the other player swap moves each round">
+                            <circle cx="55" cy="60" r="34" class="svg-you"/>
+                            <text x="55" y="65" class="svg-label-light">You</text>
+                            <circle cx="245" cy="60" r="34" class="svg-them"/>
+                            <text x="245" y="65" class="svg-label-light">Them</text>
+                            <line x1="95" y1="48" x2="200" y2="48" class="svg-line" marker-end="url(#arrowR)"/>
+                            <text x="148" y="40" class="svg-small">C</text>
+                            <line x1="205" y1="74" x2="100" y2="74" class="svg-line alt" marker-end="url(#arrowL)"/>
+                            <text x="152" y="92" class="svg-small">D</text>
+                            <text x="20" y="132" class="svg-tiny svg-start">rounds</text>
+                            {% for mv in ['C', 'C', 'D', 'C'] %}
+                            <rect x="{{ 75 + loop.index0 * 30 }}" y="116" width="24" height="22" rx="4" class="{{ 'svg-chip-c' if mv == 'C' else 'svg-chip-d' }}"/>
+                            <text x="{{ 87 + loop.index0 * 30 }}" y="132" class="svg-tiny">{{ mv }}</text>
+                            {% endfor %}
+                            <text x="200" y="132" class="svg-tiny svg-start">and so on</text>
+                            <defs>
+                                <marker id="arrowR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="svg-arrow"/></marker>
+                                <marker id="arrowL" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="svg-arrow alt"/></marker>
+                            </defs>
+                        </svg>
+                    </figure>
+                </div>
+
+                <h3>Points table for each round</h3>
+                <p>Each box shows the points you get and the points the other player gets in one round.</p>
+                <div class="doc-grid">
+                    {% for r in sc.ROUND_SETTINGS %}
+                    {% set m = r.payoff_matrix %}
+                    <div class="{{ 'doc-now' if r.key == current else '' }}" style="padding:6px; border-radius:6px;">
+                        <strong>{{ r.name }}</strong>{% if r.key == current %} <span class="doc-badge">This round</span>{% endif %}
+                        {% if r.released %}
+                        <table class="doc-table matrix">
+                            <tr><th></th><th>They cooperate</th><th>They defect</th></tr>
+                            <tr><th>You cooperate</th>
+                                <td><span class="you">You {{ m.CC[0] }}</span><br><span class="them">They {{ m.CC[1] }}</span></td>
+                                <td><span class="you">You {{ m.CD[0] }}</span><br><span class="them">They {{ m.CD[1] }}</span></td></tr>
+                            <tr><th>You defect</th>
+                                <td><span class="you">You {{ m.DC[0] }}</span><br><span class="them">They {{ m.DC[1] }}</span></td>
+                                <td><span class="you">You {{ m.DD[0] }}</span><br><span class="them">They {{ m.DD[1] }}</span></td></tr>
+                        </table>
+                        {% else %}
+                        <div class="to-be-released"><i class="fas fa-lock"></i> To be released</div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                <h3>Greed and fear</h3>
+                <p>Two things pull a player towards defecting. Greed is what you gain by betraying someone who
+                cooperates. Fear is what you save by defecting when the other player defects too.</p>
+                <div class="doc-scroll">
+                <table class="doc-table">
+                    <tr><th></th><th>Greed</th><th>Fear</th><th>What it means</th></tr>
+                    {% for r in sc.ROUND_SETTINGS %}{% set m = r.payoff_matrix %}
+                    {% if r.released %}
+                    <tr><td>{{ r.name }}</td><td>{{ m.DC[0] }} minus {{ m.CC[0] }} = {{ r.greed }}</td>
+                        <td>{{ m.DD[0] }} minus {{ m.CD[0] }} = {{ r.fear }}</td><td>{{ r.change }}</td></tr>
+                    {% else %}
+                    <tr><td>{{ r.name }}</td><td colspan="3"><em>To be released</em></td></tr>
+                    {% endif %}
+                    {% endfor %}
+                </table>
+                </div>
+                <p>In every table, cooperating every round still beats taking turns betraying each other.
+                {{ sc.COMMON_SETTINGS['1v1'] }}</p>
+                {{ match_table('1v1') }}
+                {{ ranking_table('1v1') }}
+            </div>
+
+            <!-- ===== N-Player ===== -->
+            <div class="game-pane" id="pane-nplayer" role="tabpanel">
+                {% set s1 = sc.ROUND_SETTINGS[0] %}{% set b = s1.nplayer.b %}{% set n = s1.nplayer.group_size %}
+                <div class="game-split">
+                    <div>
+                        <h3>N-Player</h3>
+                        <p>Your strategy is put in a group with other players' strategies. Each round every player
+                        cooperates by putting a coin in a shared jar, or defects by keeping it.</p>
+                        <p>The jar pays everyone in the group, even the players who kept their coin. Here
+                        <code>last_moves</code> holds the moves of everyone else in your group.</p>
+                        <p class="win-line"><i class="fas fa-trophy"></i> Highest total points wins</p>
+                    </div>
+                    <figure class="game-fig">
+                        <svg viewBox="0 0 300 170" class="game-svg" role="img" aria-label="Players around a shared jar; one keeps its coin">
+                            {% set seats = [(60, 40, 'You', 'svg-you'), (150, 22, 'P3', 'svg-other'), (240, 40, 'P4', 'svg-other'), (60, 130, 'P2', 'svg-other'), (240, 130, 'P5', 'svg-them')] %}
+                            {% for x, y, label, cls in seats %}
+                            <line x1="{{ x }}" y1="{{ y }}" x2="150" y2="92" class="svg-line thin"/>
+                            {% endfor %}
+                            <path d="M122 72 h56 v8 q12 10 12 28 v26 q0 12 -12 12 h-56 q-12 0 -12 -12 v-26 q0 -18 12 -28 z" class="svg-jar"/>
+                            <text x="150" y="98" class="svg-small">jar</text>
+                            <circle cx="138" cy="122" r="7" class="svg-coin"/><circle cx="152" cy="126" r="7" class="svg-coin"/><circle cx="164" cy="119" r="7" class="svg-coin"/>
+                            {% for x, y, label, cls in seats %}
+                            <circle cx="{{ x }}" cy="{{ y }}" r="19" class="{{ cls }}"/>
+                            <text x="{{ x }}" y="{{ y + 5 }}" class="svg-label-light small">{{ label }}</text>
+                            {% endfor %}
+                            <circle cx="268" cy="152" r="7" class="svg-coin"/>
+                            <text x="226" y="166" class="svg-tiny">P5 keeps its coin</text>
+                        </svg>
+                    </figure>
+                </div>
+
+                <h3>How the jar scores</h3>
+                <p>Every coin in the jar pays the benefit amount to every player in the group. Your score for the
+                round is what the jar pays you, minus the coin you put in, if you put one in. Here is {{ s1.name }},
+                with benefit {{ b }} and groups of {{ n }}.</p>
+                <div class="doc-scroll"><table class="doc-table">
+                    <tr><th>What happens</th><th>Coins in the jar</th><th>Jar pays each player</th><th>Score of a player who put in</th><th>Score of a player who kept their coin</th></tr>
+                    <tr><td>All {{ n }} put in</td><td>{{ n }}</td><td>{{ n }} x {{ b }} = {{ '%g' % (n*b) }}</td><td>{{ '%g' % (n*b) }} minus 1 = {{ '%g' % (n*b-1) }}</td><td>nobody</td></tr>
+                    <tr><td>You keep yours, the other {{ n-1 }} put in</td><td>{{ n-1 }}</td><td>{{ n-1 }} x {{ b }} = {{ '%g' % ((n-1)*b) }}</td><td>{{ '%g' % ((n-1)*b) }} minus 1 = {{ '%g' % ((n-1)*b-1) }}</td><td>{{ '%g' % ((n-1)*b) }} (you)</td></tr>
+                    <tr><td>Nobody puts in</td><td>0</td><td>0</td><td>nobody</td><td>0</td></tr>
+                </table></div>
+                <p>So keeping your coin always scores you {{ '%g' % (1-b) }} more than putting it in. But if everyone keeps
+                their coin, everyone scores 0 instead of {{ '%g' % (n*b-1) }}. A lower benefit means the jar pays back less,
+                which makes putting in harder to justify.</p>
+
+                <h3>Settings for each round</h3>
+                <div class="doc-scroll"><table class="doc-table">
+                    <tr><th>Round</th><th>Game</th><th>Benefit per coin</th><th>Cost of a coin</th><th>Group size</th><th>Format</th></tr>
+                    {% for r in sc.ROUND_SETTINGS %}
+                    {% if r.released %}
+                    <tr class="{{ 'doc-now' if r.key == current else '' }}"><td>{{ r.name }}</td><td>Public Goods</td>
+                        <td>{{ r.nplayer.b }}</td><td>{{ r.nplayer.c }}</td><td>{{ r.nplayer.group_size }}</td>
+                        <td>{{ 'Elimination' if r.nplayer.style == 'elimination' else 'Groups play once' }}</td></tr>
+                    {% else %}
+                    <tr><td>{{ r.name }}</td><td colspan="5"><em>To be released</em></td></tr>
+                    {% endif %}
+                    {% endfor %}
+                </table></div>
+                {% if sc.ROUND_SETTINGS | selectattr('released') | map(attribute='nplayer') | selectattr('style', 'equalto', 'elimination') | list %}
+                <p><strong>Elimination.</strong> Strategies are split into groups of the size above.
+                The best in each group move on to the next round, which has half as many groups. This repeats until
+                one final group is left, and the final decides the top places. If the places don't split evenly
+                over the groups, the leftover places go to the best next-placed strategies across all groups
+                (wildcards). Strategies from different groups are compared on points per round. The results page
+                shows the full bracket.</p>
+                {% endif %}
+                {{ match_table('nplayer') }}
+                {{ ranking_table('nplayer') }}
+            </div>
+
+            <!-- ===== OS Simulation ===== -->
+            <div class="game-pane" id="pane-ossim" role="tabpanel">
+                <div class="game-split">
+                    <div>
+                        <h3>OS Simulation</h3>
+                        <p>Your strategy runs inside every CPU core of a simulated computer. Each time a core picks
+                        up a task, it asks your strategy what to do. C means be nice and give the CPU back early.
+                        D means grab the CPU and hold on to it.</p>
+                        <p>Here <code>last_moves</code> is <code>['D']</code> when the computer is busy and
+                        <code>['C']</code> when it is calm.</p>
+                        <p class="win-line"><i class="fas fa-trophy"></i> Lowest average response time wins, meaning tasks wait the least before they first run</p>
+                    </div>
+                    <figure class="game-fig">
+                        <svg viewBox="0 0 300 150" class="game-svg" role="img" aria-label="Waiting tasks go to cores that run your strategy">
+                            <text x="40" y="16" class="svg-tiny">tasks waiting</text>
+                            {% for i in range(5) %}
+                            <rect x="{{ 14 + (i % 2) * 28 }}" y="{{ 26 + i * 22 }}" width="22" height="16" rx="3" class="svg-task"/>
+                            {% endfor %}
+                            <line x1="72" y1="75" x2="104" y2="48" class="svg-line thin"/>
+                            <line x1="72" y1="75" x2="104" y2="104" class="svg-line thin"/>
+                            <rect x="106" y="28" width="96" height="40" rx="6" class="svg-core"/>
+                            <text x="154" y="45" class="svg-label-light small">Core 1</text>
+                            <text x="154" y="60" class="svg-tiny light">your strategy</text>
+                            <rect x="106" y="84" width="96" height="40" rx="6" class="svg-core"/>
+                            <text x="154" y="101" class="svg-label-light small">Core 2</text>
+                            <text x="154" y="116" class="svg-tiny light">your strategy</text>
+                            <rect x="214" y="28" width="78" height="40" rx="6" class="svg-chip-c"/>
+                            <text x="253" y="45" class="svg-small">C</text>
+                            <text x="253" y="60" class="svg-tiny">gives CPU back</text>
+                            <rect x="214" y="84" width="78" height="40" rx="6" class="svg-chip-d"/>
+                            <text x="253" y="101" class="svg-small">D</text>
+                            <text x="253" y="116" class="svg-tiny">holds the CPU</text>
+                        </svg>
+                    </figure>
+                </div>
+
+                <h3>Settings for each round</h3>
+                <div class="doc-scroll"><table class="doc-table">
+                    <tr><th>Round</th><th>Scheduler</th><th>Cores</th><th>Tasks</th><th>Mode</th></tr>
+                    {% for r in sc.ROUND_SETTINGS %}
+                    {% if r.released %}
+                    <tr class="{{ 'doc-now' if r.key == current else '' }}"><td>{{ r.name }}</td><td>{{ r.os.scheduler }}</td>
+                        <td>{{ r.os.cores }}</td><td>{{ r.os.tasks }}</td>
+                        <td>{{ r.os.mode or 'Homogeneous' }}{{ ', elimination' if r.os.style == 'elimination' else '' }}</td></tr>
+                    {% else %}
+                    <tr><td>{{ r.name }}</td><td colspan="4"><em>To be released</em></td></tr>
+                    {% endif %}
+                    {% endfor %}
+                </table></div>
+                <p>{{ sc.COMMON_SETTINGS['os_mode'] }} Each strategy is run 10 times, on the same seeds as everyone else, and averaged.</p>
+                {% if sc.ROUND_SETTINGS | selectattr('released') | map(attribute='os') | selectattr('style', 'equalto', 'elimination') | list %}
+                <p><strong>Heterogeneous elimination.</strong> Your strategy shares the computer
+                with other players' strategies, one strategy per core. Strategies are split into groups as big as
+                the number of cores, and each group runs on one computer. Each strategy is scored on its own core,
+                from the tasks that core started, so the lowest average response time on your core is what counts.
+                The best in each group move on to the next round, which has half as many groups, until one final
+                group decides the top places. Leftover places go to the best next-placed strategies across all
+                groups (wildcards). A group short of strategies fills its empty cores with the plain scheduler,
+                which is never ranked. Every group gets the same tasks, and the results page shows the full
+                bracket.</p>
+                {% endif %}
+                {{ ranking_table('os') }}
+
+                <h3><i class="fas fa-table"></i> How to read the OS results</h3>
+                <div class="icon-grid">
+                    <div class="icon-card"><i class="fas fa-trophy icon-big"></i><strong>Response decides the rank</strong>
+                        <p>The highlighted Response column comes first. It is the average time a task waits before it first
+                        gets the CPU. Lower is better, so the smallest number is ranked 1.</p></div>
+                    <div class="icon-card"><i class="fas fa-arrows-up-down icon-big"></i><strong>Read the arrows</strong>
+                        <p>Each column header has an arrow. Down means lower is better (waiting, turnaround, response).
+                        Up means higher is better (throughput, cooperation %).</p></div>
+                    <div class="icon-card"><i class="fas fa-plus-minus icon-big"></i><strong>The plus or minus range</strong>
+                        <p>The small &plusmn; number is how sure the average is over the 10 runs. If two strategies' ranges
+                        overlap, neither is clearly better, even if one is ranked higher.</p></div>
+                    <div class="icon-card"><i class="fas fa-scale-balanced icon-big"></i><strong>The baseline row</strong>
+                        <p>The grey row at the bottom is the plain scheduler with no strategy. It is there to compare
+                        against and is not ranked. Beating it means your strategy helped.</p></div>
+                </div>
+            </div>
+
+            <p class="text-muted" style="margin-top:16px;">Ties in any game are split as explained in the <a href="/faq#ranking">FAQ</a>.</p>
+        </div>
+    </div>
+
+    <script nonce="{{ csp_nonce }}">
+        // Game tabs. The open tab is kept in the address (#game-ossim etc.) so a link can open it.
+        (function () {
+            const tabs = document.querySelectorAll('.game-tab');
+            function show(name) {
+                tabs.forEach(t => {
+                    const on = t.dataset.tab === name;
+                    t.classList.toggle('is-active', on);
+                    t.setAttribute('aria-selected', on ? 'true' : 'false');
+                });
+                document.querySelectorAll('.game-pane').forEach(p => p.classList.toggle('is-active', p.id === 'pane-' + name));
+            }
+            tabs.forEach(t => t.addEventListener('click', () => {
+                show(t.dataset.tab);
+                history.replaceState(null, '', '#game-' + t.dataset.tab);
+            }));
+            const m = location.hash.match(/^#game-(\w+)$/);
+            if (m && document.getElementById('pane-' + m[1])) show(m[1]);
+        })();
+    </script>
+
+    {% if can_post %}
+    <script nonce="{{ csp_nonce }}">
+        let editing = null;
+        const msg = (t, ok) => { const e = document.getElementById('postMsg');
+            e.textContent = t; e.style.color = ok ? 'var(--success-color)' : 'var(--danger-color)'; };
+        async function send(url, body) {
+            const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                         body: JSON.stringify(body || {}) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || 'Something went wrong');
+            return d;
+        }
+        document.getElementById('postSave').addEventListener('click', async () => {
+            const body = { title: document.getElementById('postTitle').value,
+                           body: document.getElementById('postBody').value,
+                           pinned: document.getElementById('postPinned').checked };
+            try {
+                await send(editing ? `/admin/api/announcements/${encodeURIComponent(editing)}` : '/admin/api/announcements', body);
+                location.reload();
+            } catch (e) { msg(e.message, false); }
+        });
+        document.getElementById('postCancel').addEventListener('click', () => location.reload());
+        document.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => {
+            const post = b.closest('.post');
+            editing = b.dataset.edit;
+            document.getElementById('postTitle').value = post.querySelector('strong').textContent.trim();
+            document.getElementById('postBody').value = post.querySelector('.post-body').textContent;
+            document.getElementById('postPinned').checked = !!post.querySelector('.fa-thumbtack');
+            document.getElementById('postSave').innerHTML = '<i class="fas fa-save"></i> Save changes';
+            document.getElementById('postCancel').style.display = '';
+            const box = document.getElementById('newPostBox'); box.open = true; box.scrollIntoView({ behavior: 'smooth' });
+        }));
+        document.querySelectorAll('[data-delete]').forEach(b => b.addEventListener('click', async () => {
+            if (!confirm('Delete this announcement?')) return;
+            try { await send(`/admin/api/announcements/${encodeURIComponent(b.dataset.delete)}/delete`); location.reload(); }
+            catch (e) { alert(e.message); }
+        }));
+    </script>
+    {% endif %}
+</body>
+</html>

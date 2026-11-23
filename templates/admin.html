@@ -1,0 +1,2714 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Admin Dashboard - Prisoner's Dilemma</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Font Awesome CDN -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="{{ url_for('static', filename='js/csp_delegation.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/os_sim_render.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/pd_results_render.js') }}"></script>
+    <style>
+        /* Admin specific overrides not in style.css yet */
+        .loading, .empty-state { text-align: center; font-style: italic; color: var(--text-secondary); padding: 20px; }
+        .role-badge { padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+        .role-admin { background: color-mix(in srgb, var(--color-warning) 20%, transparent); color: var(--warning-color); border: 1px solid var(--warning-color); }
+        .role-user { background: color-mix(in srgb, var(--color-signal) 20%, transparent); color: var(--primary-color); border: 1px solid var(--primary-color); }
+        .user-name { color: var(--primary-color); cursor: pointer; text-decoration: underline; }
+        .action-buttons { display: flex; gap: 5px; }
+        
+        /* Tabs — styled to match the Tournament sub-tabs (.trn-tab) for a consistent look. */
+        .tabs { display: flex; gap: 4px; margin-bottom: 24px; border-bottom: 2px solid var(--border-color); flex-wrap: wrap; }
+        .tab { padding: 10px 20px; cursor: pointer; border-radius: 6px 6px 0 0; font-weight: bold; color: var(--text-secondary); }
+        .tab.active { color: var(--info-color); background: var(--bg-hover); border-bottom: 2px solid var(--info-color); margin-bottom: -2px; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+    </style>
+</head>
+<body>
+    {% include 'navbar.html' %}
+    <div class="main-content" style="max-width: 980px; margin: 0 auto; padding: 8px 16px 40px;">
+        <div class="admin-header" style="display: flex; justify-content: space-between; margin-bottom: 30px; border-bottom: 1px solid var(--border-color); padding-bottom: 20px;">
+            <h1 style="margin: 0;"><i class="fas fa-tools"></i> Admin Dashboard</h1>
+            <button data-action="showViewLogsModal" class="btn" style="background: var(--primary-color); color: var(--color-paper);">
+                <i class="fas fa-file-alt"></i> View Logs
+            </button>
+        </div>
+
+        {% if LOCAL_MODE %}
+        <!-- Local-only: run the OFFICIAL tournament over strategies fetched from the website,
+             then download a result file to upload on the website (Admin -> Upload Results). -->
+        <div class="admin-section" style="padding: 24px; border-radius: 10px; margin-bottom: 24px; border: 1px solid var(--info-color);">
+            <h2 style="margin: 0 0 8px;"><i class="fas fa-flag-checkered"></i> Run official tournament (local)</h2>
+            <p style="margin: 0 0 14px; color: var(--text-secondary);">
+                Fetches every submitted strategy from the website and runs the round-robin on this machine,
+                then downloads <code>tournament_result.json</code>. Upload that file on the website to publish it.
+            </p>
+            <input type="text" id="officialName" placeholder="Tournament name" maxlength="80"
+                   style="margin-right:8px;" value="Official Tournament">
+            <input type="number" id="officialRounds" placeholder="Rounds" value="200" min="1" style="width:110px; margin-right:8px;">
+            <button id="runOfficialBtn" class="btn btn-success"><i class="fas fa-play"></i> Run &amp; download</button>
+            <div id="officialMsg" style="margin-top:12px;"></div>
+        </div>
+        <script nonce="{{ csp_nonce }}">
+            document.getElementById('runOfficialBtn').addEventListener('click', async () => {
+                const btn = document.getElementById('runOfficialBtn');
+                const msg = document.getElementById('officialMsg');
+                const name = document.getElementById('officialName').value.trim() || 'Official Tournament';
+                const rounds = parseInt(document.getElementById('officialRounds').value, 10) || 200;
+                btn.disabled = true; msg.textContent = 'Fetching strategies and running…';
+                try {
+                    const resp = await fetch('/admin/run-official', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name, rounds })
+                    });
+                    if (!resp.ok) {
+                        const e = await resp.json().catch(() => ({}));
+                        throw new Error(e.error || ('Run failed (' + resp.status + ')'));
+                    }
+                    const blob = await resp.blob();
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url; a.download = 'tournament_result.json'; a.click();
+                    URL.revokeObjectURL(url);
+                    msg.textContent = 'Done — tournament_result.json downloaded. Now upload it on the website.';
+                } catch (e) { msg.textContent = e.message; }
+                finally { btn.disabled = false; }
+            });
+        </script>
+        {% endif %}
+
+        <style>
+            .adm-tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--border-color); margin-bottom: 24px; flex-wrap: wrap; }
+            .adm-tab { padding: 10px 20px; cursor: pointer; border-radius: 6px 6px 0 0; font-weight: bold; color: var(--text-secondary); }
+            .adm-tab.active { color: var(--primary-color); background: var(--bg-hover); border-bottom: 2px solid var(--primary-color); margin-bottom: -2px; }
+            .adm-pane { display: none; }
+            .adm-pane.active { display: block; }
+            /* Sub-tabs inside the Tournaments pane (1v1 / N-Player / OS Simulation). */
+            .trn-tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--border-color); margin-bottom: 24px; flex-wrap: wrap; }
+            .trn-tab { padding: 10px 20px; cursor: pointer; border-radius: 6px 6px 0 0; font-weight: bold; color: var(--text-secondary); }
+            .trn-tab.active { color: var(--info-color); background: var(--bg-hover); border-bottom: 2px solid var(--info-color); margin-bottom: -2px; }
+            .trn-pane { display: none; }
+            .trn-pane.active { display: block; }
+            /* Admins/Users sub-tabs inside the User Management pane (same look as .trn-tab). */
+            .sortable-th { cursor: pointer; user-select: none; }
+            .sortable-th:hover { color: var(--text-primary); }
+            .sort-ind { color: var(--primary-color); }
+            .table-search { width: 100%; max-width: 360px; padding: 8px 10px; margin-bottom: 12px; background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); }
+            .usr-tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--border-color); margin-bottom: 20px; flex-wrap: wrap; }
+            .usr-tab { padding: 8px 18px; cursor: pointer; border-radius: 6px 6px 0 0; font-weight: bold; color: var(--text-secondary); }
+            .usr-tab.active { color: var(--info-color); background: var(--bg-hover); border-bottom: 2px solid var(--info-color); margin-bottom: -2px; }
+            .usr-pane { display: none; }
+            .usr-pane.active { display: block; }
+        </style>
+        <div class="adm-tabs">
+            <!-- Tournaments are run in the LOCAL app, not on the website, so the run-tournament
+                 tab is removed. The pane below is kept hidden/inert to avoid disturbing its JS. -->
+            <div class="adm-tab active" data-action="switchAdminTab" data-arg="admUsers"><i class="fas fa-users"></i> Users</div>
+            <div class="adm-tab" data-action="switchAdminTab" data-arg="admStrategies"><i class="fas fa-bullseye"></i> Strategies</div>
+        </div>
+
+        <div id="admTournaments" class="adm-pane" style="display:none;">
+
+        <!-- Sub-tabs: 1v1 / N-Player / OS Simulation -->
+        <div class="trn-tabs">
+            <div class="trn-tab active" data-action="switchTournamentTab" data-arg="trn1v1"><i class="fas fa-user-group"></i> 1v1</div>
+            <div class="trn-tab" data-action="switchTournamentTab" data-arg="trnNplayer"><i class="fas fa-users"></i> N-Player</div>
+            <div class="trn-tab" data-action="switchTournamentTab" data-arg="trnOSSim"><i class="fas fa-microchip"></i> OS Simulation</div>
+        </div>
+
+        <!-- ===== 1v1 sub-pane ===== -->
+        <div id="trn1v1" class="trn-pane active">
+
+        <!-- Run Tournament Section -->
+        <div class="admin-section" style="padding: 30px; border-radius: 10px; margin-bottom: 30px;">
+            <div class="section-header">
+                <h2 style="margin: 0;"><i class="fas fa-flag-checkered"></i> Run Tournament</h2>
+            </div>
+            
+            <div class="tournament-setup" style="margin-top: 20px;">
+                <div class="form-group" style="margin-bottom: 20px;">
+                    <label style="display: block; margin-bottom: 8px;">Tournament Name:</label>
+                    <input type="text" id="tournamentName" placeholder="e.g., Championship Round 1" style="width: 100%;">
+                </div>
+
+                <!-- Game Modes -->
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 10px 0;">Game Modes (Select at least one)</h4>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;">
+                        <div>
+                            <input type="checkbox" id="mode_standard" checked>
+                            <label for="mode_standard" title="Fixed number of rounds, no discounting">Standard</label>
+                        </div>
+                        <div>
+                            <input type="checkbox" id="mode_discounted">
+                            <label for="mode_discounted" title="Geometric discounting: payoff × discount_factor ** round">Discounted</label>
+                        </div>
+                        <div>
+                            <input type="checkbox" id="mode_stochastic">
+                            <label for="mode_stochastic" title="Probabilistic continuation after round 1 (stochastic_prob)">Stochastic</label>
+                        </div>
+                        <div>
+                            <input type="checkbox" id="mode_random">
+                            <label for="mode_random" title="Random number of rounds (seeded); scores normalised">Random Iterations</label>
+                        </div>
+                    </div>
+                    
+                    <div style="margin-top: 15px; display: grid; grid-template-columns: 1fr 1fr; gap: 15px; border-top: 1px solid var(--border-color); padding-top: 15px;">
+                        <div>
+                            <label style="font-size: 0.9em; margin-bottom: 5px;">Discount Factor (Discounted):</label>
+                            <input type="number" id="discountFactor" value="0.95" step="0.01" min="0.01" max="0.99" style="width: 100%; padding: 8px;">
+                        </div>
+                        <div>
+                            <label style="font-size: 0.9em; margin-bottom: 5px;">Continuation Prob. (Stochastic):</label>
+                            <input type="number" id="stochasticProb" value="0.995" step="0.001" min="0.01" max="0.999" style="width: 100%; padding: 8px;">
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Weight Controls -->
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 10px 0;">Ranking Weights (Total 100%)</h4>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
+                        <div><label>Win Rate: <span id="winWeightValue">34</span>%</label><input type="range" id="winWeight" min="0" max="100" value="34" data-action="updateWeights" data-on="input" style="width: 100%;"></div>
+                        <div><label>Cooperation: <span id="coopWeightValue">33</span>%</label><input type="range" id="coopWeight" min="0" max="100" value="33" data-action="updateWeights" data-on="input" style="width: 100%;"></div>
+                        <div><label>Points: <span id="pointsWeightValue">33</span>%</label><input type="range" id="pointsWeight" min="0" max="100" value="33" data-action="updateWeights" data-on="input" style="width: 100%;"></div>
+                    </div>
+                    <div style="text-align: center; margin-top: 10px;">
+                        <span id="weightStatus" style="font-weight: bold; color: var(--success-color);">Total: 100% ✓</span>
+                        <button data-action="resetWeights" class="btn" style="background: var(--warning-color); color: var(--color-paper); margin-left: 10px;"><i class="fas fa-undo"></i> Reset</button>
+                    </div>
+                </div>
+                
+                <!-- Payoff Matrix -->
+                <div style="margin-bottom: 20px;">
+                    <h4 style="color: var(--primary-color) !important;">Payoff Matrix</h4>
+                    <table style="width: 100%; border-collapse: collapse; margin-top: 10px;">
+                        <thead>
+                            <tr>
+                                <th style="padding: 10px;"></th>
+                                <th style="padding: 10px;">Opponent Cooperates</th>
+                                <th style="padding: 10px;">Opponent Defects</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th style="padding: 10px;">You Cooperate</th>
+                                <td style="padding: 10px; text-align: center;">(<input type="number" id="cc_a" value="3" style="width: 60px; padding: 10px 5px;">, <input type="number" id="cc_b" value="3" style="width: 60px; padding: 10px 5px;">)</td>
+                                <td style="padding: 10px; text-align: center;">(<input type="number" id="cd_a" value="0" style="width: 60px; padding: 10px 5px;">, <input type="number" id="cd_b" value="5" style="width: 60px; padding: 10px 5px;">)</td>
+                            </tr>
+                            <tr>
+                                <th style="padding: 10px;">You Defect</th>
+                                <td style="padding: 10px; text-align: center;">(<input type="number" id="dc_a" value="5" style="width: 60px; padding: 10px 5px;">, <input type="number" id="dc_b" value="0" style="width: 60px; padding: 10px 5px;">)</td>
+                                <td style="padding: 10px; text-align: center;">(<input type="number" id="dd_a" value="1" style="width: 60px; padding: 10px 5px;">, <input type="number" id="dd_b" value="1" style="width: 60px; padding: 10px 5px;">)</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div style="text-align: center; margin-top: 10px;">
+                        <button data-action="resetPayoffMatrix" class="btn" style="background: var(--warning-color); color: var(--color-paper);">Reset Matrix</button>
+                    </div>
+                </div>
+                
+                <!-- Participant Selection -->
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                        <h4 style="margin: 0;">Select Participants</h4>
+                        <button type="button" data-action="toggleAllParticipants" class="btn" style="padding: 4px 8px; font-size: 12px; background: var(--primary-color); color: var(--color-paper);">Toggle All</button>
+                    </div>
+                    <div id="participantList" style="max-height: 200px; overflow-y: auto; border: 1px solid var(--border-color); padding: 10px; border-radius: 5px;">
+                        <div style="text-align: center; color: var(--text-secondary);">Loading participants...</div>
+                    </div>
+                </div>
+                
+                <div style="padding-top: 15px; border-top: 1px solid var(--border-color);">
+                    <div style="display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 20px;">
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <label style="font-weight: bold; width: 130px; text-align: right;">Rounds:</label>
+                            <input type="number" id="tournamentRounds" value="200" min="50" max="1000" style="width: 80px;">
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <label style="font-weight: bold; width: 130px; text-align: right;">Seed (optional):</label>
+                            <input type="number" id="tournamentSeed" placeholder="Leave empty for random" min="0" max="1000000000" style="width: 150px;">
+                            <i class="fas fa-info-circle" title="Set a seed to reproduce tournament results and simulation outcomes (weight optimization is a deterministic grid and needs no seed)" style="color: var(--text-secondary); cursor: help;"></i>
+                        </div>
+                    </div>
+                    <div id="tournamentStatus" style="display: none; margin-bottom: 15px;">
+                        <div style="background: var(--bg-hover); height: 10px; border-radius: 5px; overflow: hidden; width: 50%; margin: 0 auto;">
+                            <div id="progressFill" style="background: var(--success-color); height: 100%; width: 0%; transition: width 0.3s;"></div>
+                        </div>
+                        <div id="progressText" style="margin-top: 5px; font-size: 12px;">Preparing...</div>
+                    </div>
+                    <button data-action="runTournament" id="runTournamentBtn" class="btn" style="background: var(--success-color); color: var(--color-paper); padding: 12px 30px; font-size: 1.1em;">
+                        <i class="fas fa-flag-checkered"></i> Run Tournament
+                    </button>
+
+                    <!-- In-page results (also saved to the Results page). -->
+                    <div id="adminTournamentResults" style="text-align: left; margin-top: 25px;"></div>
+
+                    <div style="margin-top: 30px; border-top: 1px solid var(--border-color); padding-top: 20px; text-align: left;">
+                        <h3 style="margin-top: 0; color: var(--primary-color);"><i class="fas fa-calendar-alt"></i> Schedule Tournament</h3>
+                        <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                            <div style="display: flex; gap: 15px; align-items: flex-end; margin-bottom: 10px;">
+                                <div style="flex: 1;">
+                                    <label style="display: block; margin-bottom: 5px; font-weight: bold;">Schedule For (Local Time):</label>
+                                    <input type="datetime-local" id="tournamentScheduleTime" style="width: 100%; padding: 8px;">
+                                </div>
+                                <button data-action="scheduleTournament" id="scheduleTournamentBtn" class="btn" style="background: var(--primary-color); color: var(--color-paper); padding: 10px 20px;">
+                                    <i class="fas fa-clock"></i> Schedule
+                                </button>
+                            </div>
+                            <p style="font-size: 0.9em; color: var(--text-secondary); margin: 0;">
+                                Uses the configuration specified above. Make sure to set rounds, payoff, etc.
+                                The tournament runs <strong>now</strong>; results stay hidden and are revealed at the scheduled time.
+                            </p>
+                        </div>
+                        
+                        <h4 style="margin-bottom: 10px;">Scheduled Tournaments</h4>
+                        <div id="scheduledTournamentLoading" class="loading" style="display: none;">Loading schedule...</div>
+                        <div id="scheduledTournamentContainer">
+                            <!-- List populated by JS -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        </div><!-- /trn1v1 -->
+
+        <!-- ===== N-Player sub-pane ===== -->
+        <div id="trnNplayer" class="trn-pane">
+        <!-- Run N-Player Tournament Section -->
+        <div class="admin-section" style="padding: 30px; border-radius: 10px; margin-bottom: 30px;">
+            <div class="section-header">
+                <h2 style="margin: 0;"><i class="fas fa-users"></i> Run N-Player Tournament</h2>
+            </div>
+            
+            <div class="tournament-setup" style="margin-top: 20px;">
+                <div class="form-group" style="margin-bottom: 20px;">
+                    <label style="display: block; margin-bottom: 8px;">Tournament Name:</label>
+                    <input type="text" id="nplayerTournamentName" placeholder="e.g., N-Player Group Challenge" style="width: 100%;">
+                </div>
+                
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px; margin-bottom: 20px;">
+                    <div>
+                        <label style="display: block; margin-bottom: 8px;">Rounds:</label>
+                        <input type="number" id="nplayerRounds" value="200" min="1" max="1000" style="width: 100%;">
+                    </div>
+                    <div>
+                        <label style="display: block; margin-bottom: 8px;">Group Size (optional):</label>
+                        <input type="number" id="nplayerGroupSize" placeholder="All players" min="1" style="width: 100%;">
+                        <small style="color: var(--text-secondary);">Leave empty for one group</small>
+                    </div>
+                    <div>
+                        <label style="display: block; margin-bottom: 8px;">Seed (optional):</label>
+                        <input type="number" id="nplayerSeed" placeholder="Random" min="0" max="1000000000" style="width: 100%;">
+                    </div>
+                </div>
+
+                <!-- N-Player Game Modes -->
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 10px 0;">Game Modes</h4>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;">
+                        <div>
+                            <input type="checkbox" id="nplayerModeStandard" checked>
+                            <label for="nplayerModeStandard" title="Fixed rounds, no discounting">1. Memory Iterative (Standard)</label>
+                        </div>
+                        <div>
+                            <input type="checkbox" id="nplayerModeDiscounted">
+                            <label for="nplayerModeDiscounted" title="Geometric discounting">2. Discounted Memory</label>
+                        </div>
+                        <div>
+                            <input type="checkbox" id="nplayerModeStochastic">
+                            <label for="nplayerModeStochastic" title="Probabilistic continuation">3. Memory Stochastic</label>
+                        </div>
+                        <div>
+                            <input type="checkbox" id="nplayerModeRandom">
+                            <label for="nplayerModeRandom" title="Random fixed rounds">4. Random Iterative</label>
+                        </div>
+                    </div>
+
+                    <div style="margin-top: 15px; display: grid; grid-template-columns: 1fr 1fr; gap: 15px; border-top: 1px solid var(--border-color); padding-top: 15px;">
+                        <div>
+                            <label style="font-size: 0.9em; margin-bottom: 5px;">Discount Factor (Mode 2):</label>
+                            <input type="number" id="nplayerDiscountFactor" value="0.95" step="0.01" min="0.01" max="0.99" style="width: 100%; padding: 8px;">
+                        </div>
+                        <div>
+                            <label style="font-size: 0.9em; margin-bottom: 5px;">Continuation Prob. (Mode 3):</label>
+                            <input type="number" id="nplayerStochasticProb" value="0.995" step="0.001" min="0.01" max="0.999" style="width: 100%; padding: 8px;">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Payoff Model Configuration -->
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 10px 0;">Payoff Model</h4>
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; margin-bottom: 8px;">Model Type:</label>
+                        <select id="nplayerPayoffType" data-action="toggleNPlayerPayoffFields" data-on="change" style="width: 100%; padding: 8px;">
+                            <option value="public_goods">Public Goods</option>
+                            <option value="pairwise_matrix">Pairwise Matrix (PD)</option>
+                            <option value="kcoop_tensor">K-Cooperator Tensor</option>
+                        </select>
+                    </div>
+
+                    <!-- Public Goods Fields -->
+                    <div id="nplayerPublicGoodsFields" style="display: block;">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px; margin-bottom: 10px;">
+                            <div>
+                                <label style="display: block; margin-bottom: 5px;">Benefit (b):</label>
+                                <input type="number" id="nplayerBenefit" value="0.4" step="0.1" min="0.1" style="width: 100%; padding: 8px;">
+                            </div>
+                            <div>
+                                <label style="display: block; margin-bottom: 5px;">Cost (c):</label>
+                                <input type="number" id="nplayerCost" value="1.0" step="0.1" min="0.1" style="width: 100%; padding: 8px;">
+                            </div>
+                            <div>
+                                <label style="display: block; margin-bottom: 5px;">Nonlinear:</label>
+                                <select id="nplayerNonlinear" data-action="toggleNPlayerAlphaField" data-on="change" style="width: 100%; padding: 8px;">
+                                    <option value="linear">Linear</option>
+                                    <option value="power">Power</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div id="nplayerAlphaField" style="display: none;">
+                            <label style="display: block; margin-bottom: 5px;">Alpha (power exponent):</label>
+                            <input type="number" id="nplayerAlpha" value="1.5" step="0.1" min="0.1" style="width: 150px; padding: 8px;">
+                        </div>
+                        <div style="margin-top: 8px; color: var(--text-secondary); font-size: 0.9em;">
+                            <i class="fas fa-info-circle"></i> Public Goods: each cooperator pays cost <em>c</em>; every player, cooperator or not, receives the full benefit <em>b×(#cooperators)</em> (or <em>b×k<sup>α</sup></em> if Power). It is a dilemma only when <em>b the pooled benefit <em>b×(#cooperators)</em> (or <em>b×k<sup>α</sup></em> if Power) is shared by all. Rewards collective cooperation.lt; c the pooled benefit <em>b×(#cooperators)</em> (or <em>b×k<sup>α</sup></em> if Power) is shared by all. Rewards collective cooperation.lt; b×(group size)</em>: cooperating costs you more than it returns to you, but everyone cooperating beats everyone keeping their coin.
+                        </div>
+                    </div>
+
+                    <!-- Pairwise Matrix Fields -->
+                    <div id="nplayerPairwiseFields" style="display: none;">
+                        <div style="margin-bottom: 10px;">
+                            <label style="display: block; margin-bottom: 5px;">Aggregation Method:</label>
+                            <select id="nplayerPairwiseAggregate" style="width: 100%; padding: 8px;">
+                                <option value="sum">Sum</option>
+                                <option value="avg">Average</option>
+                            </select>
+                        </div>
+                        <label style="display: block; margin-bottom: 6px; font-weight: bold;">Payoff Matrix (Player A, Player B):</label>
+                        <table style="border-collapse: collapse; margin-bottom: 8px;">
+                            <thead><tr><th style="padding:6px;"></th><th style="padding:6px;">Opp. Cooperates</th><th style="padding:6px;">Opp. Defects</th></tr></thead>
+                            <tbody>
+                                <tr>
+                                    <th style="padding:6px;">You Cooperate</th>
+                                    <td style="padding:6px;">(<input type="number" id="np_cc_a" value="3" style="width:72px; padding:8px 5px;">, <input type="number" id="np_cc_b" value="3" style="width:72px; padding:8px 5px;">)</td>
+                                    <td style="padding:6px;">(<input type="number" id="np_cd_a" value="0" style="width:72px; padding:8px 5px;">, <input type="number" id="np_cd_b" value="5" style="width:72px; padding:8px 5px;">)</td>
+                                </tr>
+                                <tr>
+                                    <th style="padding:6px;">You Defect</th>
+                                    <td style="padding:6px;">(<input type="number" id="np_dc_a" value="5" style="width:72px; padding:8px 5px;">, <input type="number" id="np_dc_b" value="0" style="width:72px; padding:8px 5px;">)</td>
+                                    <td style="padding:6px;">(<input type="number" id="np_dd_a" value="1" style="width:72px; padding:8px 5px;">, <input type="number" id="np_dd_b" value="1" style="width:72px; padding:8px 5px;">)</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div id="nplayerPairwiseNote" style="color: var(--text-secondary); font-size: 0.9em;">
+                            <i class="fas fa-info-circle"></i> Each player plays this 2-player matrix against every other; per-round results are aggregated (sum/avg).
+                        </div>
+                    </div>
+
+                    <!-- K-Cooperator Tensor Fields -->
+                    <div id="nplayerKcoopFields" style="display: none;">
+                        <div style="margin-bottom: 8px;">
+                            <label style="display: block; margin-bottom: 5px;">u_C (JSON array, indexed by cooperator count k):</label>
+                            <input type="text" id="nplayerKcoopUc" placeholder="[0, 3, 7]" style="width: 100%; padding: 8px;">
+                        </div>
+                        <div style="margin-bottom: 8px;">
+                            <label style="display: block; margin-bottom: 5px;">u_D (JSON array, indexed by cooperator count k):</label>
+                            <input type="text" id="nplayerKcoopUd" placeholder="[0, 4, 8]" style="width: 100%; padding: 8px;">
+                        </div>
+                        <div style="color: var(--text-secondary); font-size: 0.9em;">
+                            <i class="fas fa-info-circle"></i> Payoff depends only on how many of the group cooperated (k): a cooperator gets u_C[k], a defector gets u_D[k]. Both arrays must be the same length and have at least (#players + 1) entries.
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Participant Selection (reuse existing) -->
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 10px 0;">Participants</h4>
+                    <p style="margin: 0 0 10px 0; font-size: 0.9em; color: var(--text-secondary);">
+                        Select strategies from the list below (uses same participant pool as 2-player tournament).
+                    </p>
+                    <div id="nplayerParticipantsList" style="max-height: 200px; overflow-y: auto; border: 1px solid var(--border-color); padding: 10px; border-radius: 5px;">
+                        <div style="color: var(--text-secondary);">Loading participants...</div>
+                    </div>
+                </div>
+                
+                <div id="nplayerTournamentStatus" style="display: none; margin-bottom: 15px;">
+                    <div style="background: var(--bg-hover); height: 10px; border-radius: 5px; overflow: hidden; width: 50%; margin: 0 auto;">
+                        <div id="nplayerProgressFill" style="background: var(--success-color); height: 100%; width: 0%; transition: width 0.3s;"></div>
+                    </div>
+                    <div style="margin-top: 5px; font-size: 12px; text-align: center;">Running N-player tournament...</div>
+                </div>
+                
+                <button data-action="runNPlayerTournament" id="runNPlayerTournamentBtn" class="btn" style="background: var(--info-color); color: var(--color-paper); padding: 12px 30px; font-size: 1.1em;">
+                    <i class="fas fa-users"></i> Run N-Player Tournament
+                </button>
+
+                <!-- In-page results (also saved to the Results page). -->
+                <div id="adminNplayerResults" style="margin-top: 25px;"></div>
+
+                <div style="margin-top: 30px; border-top: 1px solid var(--border-color); padding-top: 20px;">
+                    <h3 style="margin-top: 0; color: var(--primary-color);"><i class="fas fa-calendar-alt"></i> Schedule N-Player Tournament</h3>
+                    <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                        <div style="display: flex; gap: 15px; align-items: flex-end; margin-bottom: 10px;">
+                            <div style="flex: 1;">
+                                <label style="display: block; margin-bottom: 5px; font-weight: bold;">Schedule For (Local Time):</label>
+                                <input type="datetime-local" id="nplayerScheduleTime" style="width: 100%; padding: 8px;">
+                            </div>
+                            <button data-action="scheduleNPlayerTournament" id="scheduleNPlayerBtn" class="btn" style="background: var(--primary-color); color: var(--color-paper); padding: 10px 20px;">
+                                <i class="fas fa-clock"></i> Schedule
+                            </button>
+                        </div>
+                        <p style="font-size: 0.9em; color: var(--text-secondary); margin: 0;">
+                            Uses the configuration specified above. Make sure to set rounds, payoff, etc.
+                            The tournament runs <strong>now</strong>; results stay hidden and are revealed at the scheduled time.
+                        </p>
+                    </div>
+                    
+                    <h4 style="margin-bottom: 10px;">Scheduled Tournaments</h4>
+                    <div id="scheduledNPlayerLoading" class="loading" style="display: none;">Loading schedule...</div>
+                    <div id="scheduledNPlayerContainer">
+                        <!-- List populated by JS -->
+                    </div>
+                </div>
+            </div>
+        </div>
+        </div><!-- /trnNplayer -->
+
+        <!-- ===== OS Simulation sub-pane (standalone) ===== -->
+        <div id="trnOSSim" class="trn-pane">
+        <div class="admin-section" style="padding: 30px; border-radius: 10px; margin-bottom: 30px;">
+            <div class="section-header">
+                <h2 style="margin: 0;"><i class="fas fa-microchip"></i> Run OS Simulation</h2>
+            </div>
+            <div class="tournament-setup" style="margin-top: 20px;">
+                <p style="color: var(--text-secondary);">
+                    Benchmark strategies as CPU-core scheduling personalities, independent of any tournament.
+                    The top-K strategies (by a quick throughput screening) become core personalities; the chosen
+                    scheduler interprets each Cooperate/Defect bit natively. See <em>How the CPU simulation works</em>
+                    on the Practice / Results pages for details.
+                </p>
+
+                <div class="form-group" style="margin-bottom: 20px;">
+                    <label style="display: block; margin-bottom: 8px;">Simulation Name:</label>
+                    <input type="text" id="osSimName" placeholder="e.g., Scheduler Benchmark 1" style="width: 100%;">
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px;">
+                    <div>
+                        <label style="display: block; margin-bottom: 5px; font-weight: bold;">Number of Cores:</label>
+                        <input type="number" id="osNumCores" value="2" min="2" max="8" style="width: 100%; padding: 8px;">
+                        <small style="color: var(--text-secondary);">2–8 cores</small>
+                    </div>
+                    <div>
+                        <label style="display: block; margin-bottom: 5px; font-weight: bold;">Core Assignment:</label>
+                        <select id="osCoreAssignmentMode" style="width: 100%; padding: 8px;">
+                            <option value="homogeneous">Homogeneous (all cores one strategy)</option>
+                            <option value="heterogeneous">Heterogeneous (each strategy at most once)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display: block; margin-bottom: 5px; font-weight: bold;">Scheduler:</label>
+                        <select id="osSchedulerPolicy" style="width: 100%; padding: 8px;">
+                            <option value="round_robin">Round Robin</option>
+                            <option value="fcfs">FCFS (baseline)</option>
+                            <option value="sjf">SJF / SRTF</option>
+                            <option value="priority">Priority</option>
+                            <option value="mlfq">MLFQ</option>
+                            <option value="cfs">CFS (fair share)</option>
+                            <option value="affinity">Affinity-aware</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display: block; margin-bottom: 5px; font-weight: bold;">Seed (optional):</label>
+                        <input type="number" id="osSeed" placeholder="Random" min="0" max="1000000000" style="width: 100%; padding: 8px;">
+                    </div>
+                </div>
+
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 10px 0;">Participants</h4>
+                    <p style="margin: 0 0 10px 0; font-size: 0.9em; color: var(--text-secondary);">
+                        Select strategies (uses the same participant pool as the tournaments).
+                    </p>
+                    <div id="osParticipantsList" style="max-height: 200px; overflow-y: auto; border: 1px solid var(--border-color); padding: 10px; border-radius: 5px;">
+                        <div style="color: var(--text-secondary);">Loading participants...</div>
+                    </div>
+                </div>
+
+                <div id="osSimStatus" style="display: none; margin-bottom: 15px;">
+                    <div style="background: var(--bg-hover); height: 10px; border-radius: 5px; overflow: hidden; width: 50%; margin: 0 auto;">
+                        <div id="osProgressFill" style="background: var(--success-color); height: 100%; width: 0%; transition: width 0.3s;"></div>
+                    </div>
+                    <div style="margin-top: 5px; font-size: 12px; text-align: center;">Running OS simulation...</div>
+                </div>
+
+                <button data-action="runOSSimulation" id="runOSSimulationBtn" class="btn" style="background: var(--info-color); color: var(--color-paper); padding: 12px 30px; font-size: 1.1em;">
+                    <i class="fas fa-microchip"></i> Run OS Simulation
+                </button>
+
+                <div id="osSimResults" style="margin-top: 24px;"></div>
+
+                <div style="margin-top: 30px; border-top: 1px solid var(--border-color); padding-top: 20px;">
+                    <h3 style="margin-top: 0; color: var(--primary-color);"><i class="fas fa-calendar-alt"></i> Schedule OS Simulation</h3>
+                    <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                        <div style="display: flex; gap: 15px; align-items: flex-end; margin-bottom: 10px;">
+                            <div style="flex: 1;">
+                                <label style="display: block; margin-bottom: 5px; font-weight: bold;">Schedule For (Local Time):</label>
+                                <input type="datetime-local" id="osSimScheduleTime" style="width: 100%; padding: 8px;">
+                            </div>
+                            <button data-action="scheduleOSSimulation" id="scheduleOSSimBtn" class="btn" style="background: var(--primary-color); color: var(--color-paper); padding: 10px 20px;">
+                                <i class="fas fa-clock"></i> Schedule
+                            </button>
+                        </div>
+                        <p style="font-size: 0.9em; color: var(--text-secondary); margin: 0;">
+                            Uses the configuration above (name, participants, cores, scheduler, seed).
+                            The simulation runs <strong>now</strong>; results stay hidden and are revealed on the
+                            Results page at the scheduled time.
+                        </p>
+                    </div>
+
+                    <h4 style="margin-bottom: 10px;">Scheduled OS Simulations</h4>
+                    <div id="osSimScheduleLoading" class="loading" style="display: none;">Loading schedule...</div>
+                    <div id="osSimScheduleContainer"></div>
+                </div>
+            </div>
+        </div>
+        </div><!-- /trnOSSim -->
+
+        </div><!-- /admTournaments -->
+
+        <div id="admUsers" class="adm-pane active">
+
+        <!-- Users Management Section -->
+        <div class="admin-section" style="padding: 30px; border-radius: 10px; margin-bottom: 30px;">
+            <div class="section-header" style="display: flex; justify-content: space-between; margin-bottom: 20px;">
+                <h2 style="margin: 0;"><i class="fas fa-users"></i> User Management</h2>
+                <button data-action="showAddUserModal" class="btn" style="background: var(--success-color); color: var(--color-paper);"><i class="fas fa-user-plus"></i> Add User</button>
+            </div>
+
+            <div id="usersLoading" class="loading">Loading users...</div>
+            <div id="usersContent" style="display: none;">
+                <input type="search" id="usersSearch" class="table-search" data-action="renderUsers" data-on="input"
+                       placeholder="Search by name or email" autocomplete="off">
+                <div class="usr-tabs">
+                    <div class="usr-tab active" data-action="switchUsersTab" data-arg="usrAdmins"><i class="fas fa-user-shield"></i> Admins (<span id="adminsCount">0</span>)</div>
+                    <div class="usr-tab" data-action="switchUsersTab" data-arg="usrUsers"><i class="fas fa-users"></i> Users (<span id="regularUsersCount">0</span>)</div>
+                </div>
+
+                <!-- Admins sub-pane -->
+                <div id="usrAdmins" class="usr-pane active">
+                    <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                        <thead>
+                            <tr>
+                                <th class="sortable-th" data-action="sortTable" data-arg="users" data-arg2="display_name" style="padding: 12px; text-align: left; width: 22%;">Name<span class="sort-ind" data-sort-ind="users:display_name"></span></th>
+                                <th class="sortable-th" data-action="sortTable" data-arg="users" data-arg2="email" style="padding: 12px; text-align: left;">Email<span class="sort-ind" data-sort-ind="users:email"></span></th>
+                                <th style="padding: 12px; text-align: left; width: 160px;">Role</th>
+                                <th style="padding: 12px; text-align: left; width: 240px;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminsTableBody"></tbody>
+                    </table>
+                </div>
+
+                <!-- Users sub-pane -->
+                <div id="usrUsers" class="usr-pane">
+                    <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                        <thead>
+                            <tr>
+                                <th class="sortable-th" data-action="sortTable" data-arg="users" data-arg2="display_name" style="padding: 12px; text-align: left; width: 22%;">Name<span class="sort-ind" data-sort-ind="users:display_name"></span></th>
+                                <th class="sortable-th" data-action="sortTable" data-arg="users" data-arg2="email" style="padding: 12px; text-align: left;">Email<span class="sort-ind" data-sort-ind="users:email"></span></th>
+                                <th style="padding: 12px; text-align: left; width: 160px;">Role</th>
+                                <th style="padding: 12px; text-align: left; width: 240px;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="usersTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Signup Requests Section -->
+        <div class="admin-section" style="padding: 30px; border-radius: 10px; margin-bottom: 30px;">
+            <div class="section-header" style="display: flex; justify-content: space-between; margin-bottom: 20px;">
+                <h2 style="margin: 0;"><i class="fas fa-user-clock"></i> Signup Requests</h2>
+                <button data-action="loadSignupRequests" class="btn" style="background: var(--primary-color); color: var(--color-paper);">
+                    <i class="fas fa-sync-alt"></i> Refresh
+                </button>
+            </div>
+
+            <!-- Turn the public sign-up page on or off. -->
+            <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                <h4 style="margin: 0 0 8px 0;"><i class="fas fa-user-plus"></i> Sign-up page</h4>
+                <p style="margin: 0 0 10px 0;">
+                    {% if signup_open %}Open. Anyone can request access, and you approve each request below (or turn on auto-approve).
+                    {% else %}Closed. Visitors see this message: {{ signup_message }}{% endif %}
+                </p>
+                <input type="text" id="signupMessage" maxlength="200" style="width: 100%; margin-bottom: 8px;"
+                       placeholder="Optional message shown while closed, e.g. Sign-ups are closed. Ask the organizer for access.">
+                <button id="signupToggleBtn" class="btn {{ 'btn-danger' if signup_open else 'btn-success' }}"
+                        data-action="toggleSignups" data-arg="{{ 'close' if signup_open else 'open' }}">
+                    <i class="fas {{ 'fa-lock' if signup_open else 'fa-lock-open' }}"></i>
+                    {{ 'Close sign-ups' if signup_open else 'Reopen sign-ups' }}</button>
+            </div>
+
+            <!-- Auto-approve latch: while on, sign-ups are approved at once. -->
+            <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                <h4 style="margin: 0 0 8px 0;"><i class="fas fa-bolt"></i> Auto-approve</h4>
+                <p id="autoApproveState" style="margin: 0 0 10px 0;">
+                    {% if auto_approve %}On. Anyone who requests access is approved straight away, so you do not need to press Approve. Requests already waiting below still need a click.
+                    {% else %}Off. You approve each request below yourself.{% endif %}
+                </p>
+                <button id="autoApproveToggleBtn" class="btn {{ 'btn-danger' if auto_approve else 'btn-success' }}"
+                        data-action="toggleAutoApprove" data-arg="{{ 'off' if auto_approve else 'on' }}">
+                    <i class="fas fa-bolt"></i>
+                    {{ 'Turn auto-approve off' if auto_approve else 'Turn auto-approve on' }}</button>
+            </div>
+
+            <div id="signupRequestsLoading" class="loading">Loading signup requests...</div>
+            <div id="signupRequestsEmpty" class="empty-state" style="display: none;">
+                <i class="fas fa-check-circle" style="font-size: 2em; color: var(--success-color); display: block; margin-bottom: 10px;"></i>
+                No pending signup requests
+            </div>
+            <table id="signupRequestsTable" style="width: 100%; border-collapse: collapse; display: none;">
+                <thead>
+                    <tr>
+                        <th style="padding: 12px; text-align: left;">Email</th>
+                        <th style="padding: 12px; text-align: left;">Name</th>
+                        <th style="padding: 12px; text-align: left;">Requested</th>
+                        <th style="padding: 12px; text-align: left;">Reason</th>
+                        <th style="padding: 12px; text-align: left;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="signupRequestsTableBody"></tbody>
+            </table>
+        </div>
+
+        </div><!-- /admUsers -->
+
+        <div id="admStrategies" class="adm-pane">
+
+        <!-- Sub-tabs: Practice / Tournament / Artificial Players — first child of the pane, exactly
+             like the Tournaments pane's 1v1 / N-Player / OS Simulation sub-tab bar. -->
+        <div class="tabs">
+            <div class="tab active" data-action="switchTab" data-arg="practice"><i class="fas fa-flask"></i> Practice Strategies</div>
+            <div class="tab" data-action="switchTab" data-arg="tournament"><i class="fas fa-trophy"></i> Tournament Strategies</div>
+            <div class="tab" data-action="switchTab" data-arg="bots"><i class="fas fa-robot"></i> Artificial Players</div>
+        </div>
+
+        <!-- ===== Practice Strategies sub-pane ===== -->
+        <div id="practiceTab" class="tab-content active">
+        <div class="admin-section" style="padding: 30px; border-radius: 10px; margin-bottom: 30px;">
+            <div class="section-header">
+                <h2 style="margin: 0;"><i class="fas fa-flask"></i> Practice Strategies</h2>
+            </div>
+            <div style="margin-top: 20px;">
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-plus-circle"></i> Add to Practice Gallery</h4>
+                    <p style="margin: 0 0 12px 0; font-size: 0.9em; color: var(--text-secondary);">Added to the shared practice gallery that players can load.</p>
+                    <form data-action="createPracticeStrategy" data-on="submit" data-pass-event>
+                        <div style="margin-bottom: 15px;">
+                            <label>Name:</label>
+                            <input type="text" id="practiceStrategyName" placeholder="e.g., Generous Tit-for-Tat" required style="width: 100%;">
+                        </div>
+                        <div style="margin-bottom: 15px;">
+                            <label>Code:</label>
+                            <textarea id="practiceStrategyCode" style="width: 100%; height: 150px; font-family: monospace;" required>def my_strategy(last_moves, my_history, opponents_histories, meta):
+    return last_moves[0] if last_moves else 'C'</textarea>
+                        </div>
+                        <button type="submit" class="btn" style="background: var(--success-color); color: var(--color-paper);">Add to Gallery</button>
+                    </form>
+                </div>
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px;">
+                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-list"></i> Practice Gallery</h4>
+                    <div id="practiceStrategiesLoading" class="loading">Loading...</div>
+                    <table id="practiceStrategiesTable" style="width: 100%; display: none; border-collapse: collapse;">
+                        <thead><tr><th style="text-align: left; padding: 10px;">ID</th><th style="text-align: left; padding: 10px;">Name</th><th style="text-align: left; padding: 10px;">Actions</th></tr></thead>
+                        <tbody id="practiceStrategiesBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        </div>
+
+        <!-- ===== Tournament Strategies sub-pane ===== -->
+        <div id="tournamentTab" class="tab-content">
+        <div class="admin-section" style="padding: 30px; border-radius: 10px; margin-bottom: 30px;">
+            <div class="section-header" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <h2 style="margin: 0;"><i class="fas fa-trophy"></i> Tournament Strategies</h2>
+                <a class="btn btn-success" href="/admin/api/strategies/export" download
+                   title="Players, bots and practice strategies: one .py file each, plus a list of who submitted what and when">
+                    <i class="fas fa-download"></i> Download all strategies (ZIP)</a>
+            </div>
+            <div style="margin-top: 20px;">
+                <!-- Open / close player submissions (e.g. while a round is being judged). -->
+                <div id="submissionsSwitch" style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 8px 0;"><i class="fas fa-lock-open"></i> Submissions</h4>
+                    <p id="submissionsState" style="margin: 0 0 10px 0;">
+                        {% if submissions_open %}Open. Players can submit and update their strategies.
+                        {% else %}Closed. Players see this message: {{ submissions_message }}{% endif %}
+                    </p>
+                    <input type="text" id="submissionsMessage" maxlength="200" style="width: 100%; margin-bottom: 8px;"
+                           placeholder="Optional message shown to players while closed, e.g. Round 1 is being judged. Submissions reopen on Thursday.">
+                    {% if submissions_open %}
+                    <label style="display:block; margin-bottom:8px;"><input type="checkbox" id="snapshotOnClose" checked>
+                        Also take a snapshot of every strategy when closing (named after the message above)</label>
+                    {% endif %}
+                    <button id="submissionsToggleBtn" class="btn {{ 'btn-danger' if submissions_open else 'btn-success' }}"
+                            data-action="toggleSubmissions" data-arg="{{ 'close' if submissions_open else 'open' }}">
+                        <i class="fas {{ 'fa-lock' if submissions_open else 'fa-lock-open' }}"></i>
+                        {{ 'Close submissions' if submissions_open else 'Reopen submissions' }}</button>
+                </div>
+                <!-- Freeze every submission at the end of a round, so later edits don't change what is judged. -->
+                <div id="snapshotsBox" style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 8px 0;"><i class="fas fa-camera"></i> Strategy snapshots</h4>
+                    <p style="margin: 0 0 10px 0; color: var(--text-secondary);">A snapshot freezes every submitted
+                        strategy as it is right now. Players can keep editing; the snapshot does not change. In the app,
+                        pick the snapshot on the Hub page before running the official tournament.</p>
+                    <input type="text" id="snapshotLabel" maxlength="80" style="width: 100%; margin-bottom: 8px;"
+                           placeholder="Name, e.g. Round 1 (end of round)">
+                    <button class="btn btn-success" data-action="takeSnapshot"><i class="fas fa-camera"></i> Take snapshot now</button>
+                    <div id="snapshotMsg" style="margin-top:8px;"></div>
+                    <table style="width:100%; border-collapse: collapse; margin-top: 12px;">
+                        <thead><tr><th style="text-align:left; padding:6px;">Name</th><th style="text-align:left; padding:6px;">Taken (UTC)</th>
+                            <th style="text-align:left; padding:6px;">Strategies</th><th style="text-align:left; padding:6px;">Actions</th></tr></thead>
+                        <tbody id="snapshotsBody"><tr><td colspan="4" style="padding:6px;">Loading...</td></tr></tbody>
+                    </table>
+                </div>
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-list"></i> Submitted Strategies</h4>
+                    <input type="search" id="playersSearch" class="table-search" data-action="renderPlayerStrategies" data-on="input"
+                           placeholder="Search by strategy name or email" autocomplete="off">
+                    <div id="tournamentStrategiesLoading" class="loading">Loading...</div>
+                    <table id="tournamentStrategiesTable" style="width: 100%; display: none; border-collapse: collapse;">
+                        <thead><tr><th style="text-align: left; padding: 10px;">ID</th><th class="sortable-th" data-action="sortTable" data-arg="players" data-arg2="name" style="text-align: left; padding: 10px;">Name<span class="sort-ind" data-sort-ind="players:name"></span></th><th class="sortable-th" data-action="sortTable" data-arg="players" data-arg2="user_email" style="text-align: left; padding: 10px;">Player<span class="sort-ind" data-sort-ind="players:user_email"></span></th><th style="text-align: left; padding: 10px;">Actions</th></tr></thead>
+                        <tbody id="tournamentStrategiesBody"></tbody>
+                    </table>
+                </div>
+                <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid var(--warning-color); border-radius: 8px; padding: 15px; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <h4 style="margin: 0 0 5px 0; color: var(--warning-color) !important;"><i class="fas fa-exclamation-triangle"></i> Reset</h4>
+                        <p style="margin: 0; font-size: 12px; color: var(--text-secondary);">Delete all submitted tournament strategies to start fresh.</p>
+                    </div>
+                    <button data-action="resetTournament" class="btn" style="background: var(--danger-color); color: var(--color-paper);">
+                        <i class="fas fa-trash-alt"></i> Reset All
+                    </button>
+                </div>
+            </div>
+        </div>
+        </div>
+
+        <!-- ===== Artificial Players sub-pane ===== -->
+        <div id="botsTab" class="tab-content">
+        <div class="admin-section" style="padding: 30px; border-radius: 10px; margin-bottom: 30px;">
+            <div class="section-header">
+                <h2 style="margin: 0;"><i class="fas fa-robot"></i> Artificial Players</h2>
+            </div>
+            <div style="margin-top: 20px;">
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-plus-circle"></i> Create Artificial Player</h4>
+                    <p style="margin: 0 0 12px 0; font-size: 0.9em; color: var(--text-secondary);">Bots compete in tournaments alongside player submissions (they don't appear in the submitted-strategies list).</p>
+                    <form data-action="createBot" data-on="submit" data-pass-event>
+                        <div style="margin-bottom: 15px;">
+                            <label>Name:</label>
+                            <input type="text" id="botName" placeholder="e.g., Grudger Bot" required style="width: 100%;">
+                        </div>
+                        <div style="margin-bottom: 15px;">
+                            <label>Code:</label>
+                            <textarea id="botCode" style="width: 100%; height: 150px; font-family: monospace;" required>def bot_strategy(last_moves, my_history, opponents_histories, meta):
+    return 'C'</textarea>
+                        </div>
+                        <button type="submit" class="btn" style="background: var(--success-color); color: var(--color-paper);">Create</button>
+                    </form>
+                </div>
+                <div style="background: var(--bg-hover); padding: 15px; border-radius: 8px;">
+                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-list"></i> Artificial Players (<span id="botCount">0</span>)</h4>
+                    <div id="artificialPlayersLoading" class="loading">Loading...</div>
+                    <table id="artificialPlayersTable" style="width: 100%; display: none; border-collapse: collapse;">
+                        <thead><tr><th style="text-align: left; padding: 10px;">ID</th><th style="text-align: left; padding: 10px;">Name</th><th style="text-align: left; padding: 10px;">Actions</th></tr></thead>
+                        <tbody id="artificialPlayersBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        </div>
+        </div><!-- /admStrategies -->
+    </div>
+
+    <!-- Add User Modal -->
+    <div id="addUserModal" class="modal">
+        <div class="modal-content">
+            <span class="close" data-action="closeAddUserModal">×</span>
+            <h2><i class="fas fa-user-plus"></i> Add User(s)</h2>
+            <form id="addUserForm" data-action="addUser" data-on="submit" data-pass-event>
+                <div style="margin-bottom: 15px;">
+                    <label>Emails:</label>
+                    <textarea id="newUserEmails" rows="4" required style="width: 100%; resize: vertical;"
+                        placeholder="one or many — separated by commas or new lines&#10;e.g. alice@example.com, bob@example.com"></textarea>
+                    <small style="color: var(--text-secondary);">Add a single email, or paste many separated by commas / new lines. The role below applies to all.</small>
+                </div>
+                <div style="margin-bottom: 15px;">
+                    <label>Or upload a CSV / text file:</label>
+                    <input type="file" id="newUserCsv" accept=".csv,.txt,text/csv,text/plain"
+                        data-action="loadUserCsv" data-on="change" data-pass-event style="width: 100%;">
+                    <small style="color: var(--text-secondary);">Emails are extracted from the file and added to the box above for review.</small>
+                </div>
+                <div style="margin-bottom: 15px;">
+                    <label>Role:</label>
+                    <select id="newUserRole" style="width: 100%;">
+                        <option value="user">User</option>
+                        <option value="admin">Admin</option>
+                    </select>
+                </div>
+                <div style="text-align: right;">
+                    <button type="button" data-action="closeAddUserModal" class="btn" style="background: var(--bg-hover); margin-right: 10px;">Cancel</button>
+                    <button type="submit" class="btn" style="background: var(--success-color); color: var(--color-paper);">Create</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- View User Strategies Modal -->
+    <div id="viewUserStrategiesModal" class="modal">
+        <div class="modal-content">
+            <span class="close" data-action="closeModal" data-arg="viewUserStrategiesModal">&times;</span>
+            <h2><i class="fas fa-code"></i> User Strategies</h2>
+            <div id="userStrategiesContent" style="margin-top: 20px;">
+                <div class="loading">Loading strategies...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Strategy Modal -->
+    <div id="editStrategyModal" class="modal">
+        <div class="modal-content">
+            <span class="close" data-action="closeModal" data-arg="editStrategyModal">&times;</span>
+            <h2 id="editStrategyTitle">Edit Strategy</h2>
+            <form id="editStrategyForm">
+                <div id="strategyMetaContent" style="margin-bottom: 15px; font-size: 12px; color: var(--text-secondary);"></div>
+                <div style="margin-bottom: 15px;">
+                    <label>Name:</label>
+                    <input type="text" id="editStrategyName" required style="width: 100%;">
+                </div>
+                <div style="margin-bottom: 15px;">
+                    <label>Code:</label>
+                    <textarea id="editStrategyCode" style="width: 100%; height: 200px; font-family: monospace;" required></textarea>
+                </div>
+                <div style="text-align: right;">
+                    <button type="button" data-action="closeModal" data-arg="editStrategyModal" class="btn" style="background: var(--bg-hover); margin-right: 10px;">Cancel</button>
+                    <button type="submit" class="btn" style="background: var(--primary-color); color: var(--color-paper);">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- View Logs Modal -->
+    <div id="viewLogsModal" class="modal">
+        <div class="modal-content" style="max-width: 900px; max-height: 80vh; overflow: hidden; display: flex; flex-direction: column;">
+            <span class="close" data-action="closeModal" data-arg="viewLogsModal">&times;</span>
+            <h2><i class="fas fa-file-alt"></i> Application Logs</h2>
+            <div style="margin: 15px 0; display: flex; justify-content: space-between; align-items: center;">
+                <div style="color: var(--text-secondary); font-size: 0.9em;">
+                    <span id="logsRedactionStatus">Recent log entries (emails and tokens redacted for security)</span>
+                </div>
+                <button id="toggleIdentitiesBtn" data-action="toggleIdentities" class="btn" style="background: var(--primary-color); padding: 8px 16px; font-size: 0.9em;">
+                    <i class="fas fa-eye"></i> Show Identities
+                </button>
+            </div>
+            <div id="logsContent" style="flex: 1; overflow-y: auto; background: var(--bg-hover); padding: 15px; border-radius: 5px; border: 1px solid var(--border-color);">
+                <div class="loading">Loading logs...</div>
+            </div>
+            <div style="margin-top: 15px; text-align: right;">
+                <button data-action="closeModal" data-arg="viewLogsModal" class="btn" style="background: var(--bg-hover);">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script nonce="{{ csp_nonce }}">
+        // ... (keeping existing JS logic but cleaning up style references) ...
+        
+        let allUsers = [];
+        let practiceStrategies = [];
+        let tournamentStrategies = [];
+        let currentEditStrategy = null;
+
+        // Helper: escape untrusted text for safe HTML interpolation
+        function escapeHtml(unsafe) {
+            if (unsafe === null || unsafe === undefined) return '';
+            return String(unsafe)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        async function readJsonOrRedirect(response) {
+            const contentType = (response && response.headers && response.headers.get('content-type')) ? response.headers.get('content-type') : '';
+
+            // If auth expires, Flask commonly redirects to an HTML page (e.g. login).
+            if (response && (response.redirected || (contentType && contentType.includes('text/html')))) {
+                try { window.location = response.url; } catch (e) { /* ignore */ }
+                throw new Error('Session expired or redirect received. Redirecting...');
+            }
+
+            if (!contentType || !contentType.includes('application/json')) {
+                let snippet = '';
+                try {
+                    const text = await response.text();
+                    snippet = text ? String(text).slice(0, 200) : '';
+                } catch (e) {
+                    // ignore
+                }
+                throw new Error('Unexpected server response (non-JSON).' + (snippet ? (' ' + snippet) : ''));
+            }
+
+            return await response.json();
+        }
+
+        window.onload = function() {
+            loadUsers();
+            loadSignupRequests();
+            loadPracticeStrategies();
+            loadTournamentStrategies();
+            loadNPlayerSchedule();
+            loadTournamentSchedule();
+        };
+
+        // Scheduled tournaments now run immediately and only reveal at their
+        // scheduled time, so there is nothing to "run when due". Just refresh the
+        // upcoming lists periodically so entries drop off once they're revealed.
+        setInterval(function() {
+            loadTournamentSchedule();
+            loadNPlayerSchedule();
+        }, 30000);
+
+        async function cancelScheduledTournament(id) {
+            if (!confirm('Are you sure you want to cancel this scheduled tournament?')) return;
+            try {
+                const response = await fetch(`/admin/cancel-tournament/${id}`, { method: 'POST' });
+                const data = await readJsonOrRedirect(response);
+                if (data && data.success) {
+                    loadTournamentSchedule();
+                } else {
+                    alert('[ERROR] ' + (data.error || 'Cancel failed'));
+                }
+            } catch (error) {
+                console.error('Error cancelling tournament:', error);
+                alert('[ERROR] ' + error.message);
+            }
+        }
+
+        async function loadTournamentSchedule() {
+            const container = document.getElementById('scheduledTournamentContainer');
+            const loading = document.getElementById('scheduledTournamentLoading');
+            if(loading) loading.style.display = 'block';
+            if(container) container.innerHTML = '';
+
+            try {
+                // Fetch schedule
+                const response = await fetch('/api/tournament/schedule');
+                const data = await readJsonOrRedirect(response);
+                
+                if(loading) loading.style.display = 'none';
+
+                const schedules = (data && data.success && Array.isArray(data.schedules)) ? data.schedules : [];
+                
+                if (schedules.length === 0) {
+                    if(container) container.innerHTML = '<div class="empty-state">No scheduled tournaments</div>';
+                    return;
+                }
+
+                if(container) {
+                    container.innerHTML = '';
+
+                    schedules.forEach(t => {
+                        const cfg = t.tournament_config || {};
+                        const date = t.scheduled_for ? new Date(t.scheduled_for).toLocaleString() : '';
+                        const modesArr = Array.isArray(cfg.modes) ? cfg.modes : (cfg.mode ? [cfg.mode] : []);
+                        const modes = modesArr.length ? modesArr.join(', ') : 'standard';
+                        const rounds = (cfg.rounds !== undefined && cfg.rounds !== null) ? String(cfg.rounds) : '?';
+
+                        const card = document.createElement('div');
+                        card.style.cssText = 'background: var(--bg-card); padding: 15px; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;';
+
+                        const left = document.createElement('div');
+
+                        const title = document.createElement('h4');
+                        title.style.cssText = 'margin: 0; color: var(--primary-color);';
+                        title.textContent = t.name || '';
+
+                        const dateRow = document.createElement('div');
+                        dateRow.style.cssText = 'font-size: 0.9em; margin-bottom: 5px;';
+                        const calIcon = document.createElement('i');
+                        calIcon.className = 'fas fa-calendar';
+                        calIcon.style.cssText = 'width: 20px;';
+                        dateRow.appendChild(calIcon);
+                        dateRow.appendChild(document.createTextNode(' ' + date));
+
+                        const meta = document.createElement('div');
+                        meta.style.cssText = 'font-size: 0.8em; color: var(--text-secondary);';
+                        meta.textContent = `${rounds} Rounds | ${modes}`;
+
+                        left.appendChild(title);
+                        left.appendChild(dateRow);
+                        left.appendChild(meta);
+
+                        const cancelBtn = document.createElement('button');
+                        cancelBtn.className = 'btn';
+                        cancelBtn.style.cssText = 'background: var(--danger-color); color: var(--color-paper); padding: 5px 10px; font-size: 0.8em;';
+                        cancelBtn.innerHTML = '<i class="fas fa-trash"></i> Cancel';
+                        cancelBtn.addEventListener('click', () => cancelScheduledTournament(t.id));
+
+                        card.appendChild(left);
+                        card.appendChild(cancelBtn);
+
+                        container.appendChild(card);
+                    });
+                }
+            } catch (error) {
+                console.error('Error loading schedule:', error);
+                if(loading) loading.style.display = 'none';
+                if(container) container.innerHTML = '<div style="color: var(--error-color); padding: 10px;">Error loading schedule</div>';
+            }
+        }
+
+        async function scheduleTournament() {
+             const name = document.getElementById('tournamentName').value;
+             if (!name) { alert('[ERROR] Name required'); return; }
+
+             const scheduleTime = document.getElementById('tournamentScheduleTime').value;
+             
+             if (!scheduleTime) {
+                 alert('[ERROR] Please select a date and time for the tournament.');
+                 return;
+             }
+             
+             // Reuse runTournament logic for config
+             const selectedIds = Array.from(document.querySelectorAll('.participant-check:checked')).map(c => c.value);
+             if(selectedIds.length < 2) { alert('[ERROR] Select at least 2 participants'); return; }
+
+             const modes = [];
+             if(document.getElementById('mode_standard').checked) modes.push('standard');
+             if(document.getElementById('mode_discounted').checked) modes.push('discounted');
+             if(document.getElementById('mode_stochastic').checked) modes.push('stochastic');
+             if(document.getElementById('mode_random').checked) modes.push('random');
+             
+             if(modes.length === 0) { alert('[ERROR] Select at least one game mode'); return; }
+
+             const discount_factor = parseFloat(document.getElementById('discountFactor').value);
+             const stochastic_prob = parseFloat(document.getElementById('stochasticProb').value);
+             const rounds = parseInt(document.getElementById('tournamentRounds').value);
+             const seedInput = document.getElementById('tournamentSeed').value;
+             const seed = seedInput ? parseInt(seedInput) : null;
+             
+             const weights = {
+                 win_rate: parseInt(document.getElementById('winWeight').value)/100,
+                 cooperation: parseInt(document.getElementById('coopWeight').value)/100,
+                 points: parseInt(document.getElementById('pointsWeight').value)/100
+             };
+             
+             if(Math.round((weights.win_rate+weights.cooperation+weights.points)*100) !== 100) { 
+                 alert('[ERROR] Weights must be 100%'); return; 
+             }
+             
+             const btn = document.getElementById('scheduleTournamentBtn');
+             btn.disabled = true;
+             btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Scheduling...';
+
+             try {
+                const payload = {
+                    name,
+                    rounds,
+                    seed,
+                    weights,
+                    payoff_matrix: getPayoffMatrix(),
+                    modes,
+                    discount_factor,
+                    stochastic_prob,
+                    selected_ids: selectedIds,
+                    scheduled_for: new Date(scheduleTime).toISOString()
+                };
+
+                const response = await fetch('/admin/schedule-tournament', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+                
+                const data = await readJsonOrRedirect(response);
+                
+                if (data.success) {
+                    alert('Tournament scheduled. It is running now and results will be revealed at the scheduled time.');
+                    loadTournamentSchedule();
+                    document.getElementById('tournamentScheduleTime').value = '';
+                } else {
+                    alert('[ERROR] ' + (data.error || 'Failed to schedule tournament'));
+                }
+             } catch (e) {
+                 console.error(e);
+                 alert('[ERROR] ' + e.message);
+             } finally {
+                 btn.disabled = false;
+                 btn.innerHTML = '<i class="fas fa-clock"></i> Schedule';
+             }
+        }
+
+        async function cancelNPlayerTournament(id) {
+            if (!confirm('Are you sure you want to cancel this scheduled tournament?')) return;
+
+            try {
+                const response = await fetch(`/admin/cancel-nplayer-tournament/${id}`, { method: 'POST' });
+                const data = await readJsonOrRedirect(response);
+                if (data && data.success) {
+                    loadNPlayerSchedule();
+                } else {
+                    const msg = (data && data.error) ? data.error : `Cancel failed (HTTP ${response.status})`;
+                    alert('[ERROR] ' + msg);
+                }
+            } catch (error) {
+                console.error('Error cancelling tournament:', error);
+                alert('[ERROR] ' + (error && error.message ? error.message : 'Error cancelling tournament'));
+            }
+        }
+
+        async function loadNPlayerSchedule() {
+            const container = document.getElementById('scheduledNPlayerContainer');
+            const loading = document.getElementById('scheduledNPlayerLoading');
+            
+            loading.style.display = 'block';
+            container.innerHTML = '';
+
+            try {
+                const response = await fetch('/api/nplayer/schedule');
+                const data = await readJsonOrRedirect(response);
+
+                loading.style.display = 'none';
+                const schedules = (data && data.success && Array.isArray(data.schedules)) ? data.schedules : [];
+                if (schedules.length === 0) {
+                    container.innerHTML = '<div class="empty-state">No scheduled tournaments</div>';
+                    return;
+                }
+
+                container.innerHTML = schedules.map(t => {
+                    const cfg = (t && t.tournament_config && typeof t.tournament_config === 'object') ? t.tournament_config : {};
+                    const date = t.scheduled_for ? new Date(t.scheduled_for).toLocaleString() : '';
+                    const modesArr = Array.isArray(cfg.modes) ? cfg.modes : (cfg.mode ? [cfg.mode] : []);
+                    const modes = modesArr.length ? modesArr.join(', ') : 'standard';
+                    const groupSize = (cfg.group_size !== null && cfg.group_size !== undefined && cfg.group_size !== '') ? cfg.group_size : 'All';
+                    const rounds = (cfg.rounds !== null && cfg.rounds !== undefined && cfg.rounds !== '') ? cfg.rounds : '';
+
+                    return `
+                    <div style="background: var(--bg-card); padding: 15px; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <h4 style="margin: 0; color: var(--primary-color);">${escapeHtml(t.name)}</h4>
+                            <div style="font-size: 0.9em; margin-bottom: 5px;">
+                                <i class="fas fa-calendar" style="width: 20px;"></i> ${date}
+                            </div>
+                            <div style="font-size: 0.8em; color: var(--text-secondary);">
+                                ${rounds} Rounds | Size: ${groupSize} | ${modes}
+                            </div>
+                        </div>
+                        <button data-action="cancelNPlayerTournament" data-arg="${t.id}" class="btn" style="background: var(--danger-color); color: var(--color-paper); padding: 5px 10px; font-size: 0.8em;">
+                            <i class="fas fa-trash"></i> Cancel
+                        </button>
+                    </div>
+                    `;
+                }).join('');
+            } catch (error) {
+                console.error('Error loading schedule:', error);
+                loading.style.display = 'none';
+                container.innerHTML = '<div style="color: var(--error-color); padding: 10px;">Error loading schedule</div>';
+            }
+        }
+
+        // Section: User Management
+        function copyToClipboard(text, buttonEl) {
+            navigator.clipboard.writeText(text).then(() => {
+                // visual feedback
+                const el = buttonEl || document.activeElement;
+                if (!el) return;
+
+                const original = el.innerHTML;
+                el.innerHTML = '<i class="fas fa-check"></i>';
+                setTimeout(() => el.innerHTML = original, 1000);
+            }).catch(err => {
+                console.error('Failed to copy: ', err);
+                alert('Failed to copy to clipboard');
+            });
+        }
+
+        function closeModal(id) { 
+            document.getElementById(id).style.display = 'none';
+            document.body.style.overflow = ''; // Restore scroll
+        }
+        function showModal(id) {
+            document.getElementById(id).style.display = 'block';
+            document.body.style.overflow = 'hidden'; // Prevent background scroll
+        }
+        function showAddUserModal() {
+            const box = document.getElementById('newUserEmails');
+            if (box) box.value = '';
+            const csv = document.getElementById('newUserCsv');
+            if (csv) csv.value = '';
+            showModal('addUserModal');
+        }
+        function closeAddUserModal() { closeModal('addUserModal'); }
+        
+        // View Logs functionality
+        let logsRedactionEnabled = true; // Track redaction state
+        
+        async function showViewLogsModal() {
+            showModal('viewLogsModal');
+            logsRedactionEnabled = true; // Reset to redacted on open
+            updateIdentitiesButton();
+            await loadLogs();
+        }
+        
+        function updateIdentitiesButton() {
+            const btn = document.getElementById('toggleIdentitiesBtn');
+            const status = document.getElementById('logsRedactionStatus');
+            
+            if (logsRedactionEnabled) {
+                btn.innerHTML = '<i class="fas fa-eye"></i> Show Identities';
+                status.textContent = 'Recent log entries (emails and tokens redacted for security)';
+            } else {
+                btn.innerHTML = '<i class="fas fa-eye-slash"></i> Hide Identities';
+                status.textContent = 'Recent log entries (showing uid and email, tokens still redacted)';
+            }
+        }
+        
+        async function toggleIdentities() {
+            logsRedactionEnabled = !logsRedactionEnabled;
+            updateIdentitiesButton();
+            await loadLogs();
+        }
+        
+        async function loadLogs() {
+            const logsContent = document.getElementById('logsContent');
+            logsContent.innerHTML = '<div class="loading">Loading logs...</div>';
+            
+            try {
+                const redactParam = logsRedactionEnabled ? '1' : '0';
+                const res = await fetch(`/admin/api/logs?lines=200&redact=${redactParam}`);
+                const data = await res.json();
+                
+                if (data.success) {
+                    if (data.logs && data.logs.length > 0) {
+                        // Display logs in a <pre> tag with HTML escaping done by textContent
+                        const pre = document.createElement('pre');
+                        pre.style.margin = '0';
+                        pre.style.whiteSpace = 'pre-wrap';
+                        pre.style.wordWrap = 'break-word';
+                        pre.style.fontFamily = 'monospace';
+                        pre.style.fontSize = '12px';
+                        pre.style.lineHeight = '1.4';
+                        pre.textContent = data.logs.join('\n');
+                        logsContent.innerHTML = '';
+                        logsContent.appendChild(pre);
+                    } else {
+                        logsContent.innerHTML = '<div class="empty-state">No logs available</div>';
+                    }
+                } else {
+                    logsContent.innerHTML = `<div style="color: var(--danger-color); padding: 20px; text-align: center;">
+                        <i class="fas fa-exclamation-triangle"></i> ${data.error || 'Failed to load logs'}
+                    </div>`;
+                }
+            } catch (error) {
+                logsContent.innerHTML = `<div style="color: var(--danger-color); padding: 20px; text-align: center;">
+                    <i class="fas fa-exclamation-triangle"></i> Error loading logs: ${error.message}
+                </div>`;
+            }
+        }
+        
+        // Core simulation UI toggles
+        function toggleCacheFields() { /* cache knobs removed: fixed industry-standard hierarchy */ }
+
+        // Close modal on background click
+        window.onclick = function(e) { 
+            if(e.target.classList.contains('modal')) {
+                e.target.style.display = 'none';
+                document.body.style.overflow = '';
+            }
+        }
+        
+        // Close modal on Escape key
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                const modals = document.querySelectorAll('.modal');
+                modals.forEach(modal => {
+                    if (modal.style.display === 'block') {
+                        modal.style.display = 'none';
+                        document.body.style.overflow = '';
+                    }
+                });
+            }
+        });
+
+        // User Management
+        // --- Click-to-sort + search for the Users/Admins and Submitted Strategies tables ---
+        // Clicking a header sorts by it (A to Z); clicking it again reverses. Blank values
+        // (e.g. no name until a user's first sign-in) always go last.
+        const tableSort = { users: { key: 'email', dir: 1 }, players: { key: 'user_email', dir: 1 } };
+        let usersData = [];
+        let playerStrategies = [];
+
+        function sortRows(rows, table) {
+            const { key, dir } = tableSort[table];
+            return rows.slice().sort((a, b) => {
+                const x = String(a[key] || '').trim(), y = String(b[key] || '').trim();
+                if (!x || !y) return (!x) - (!y);
+                return dir * x.localeCompare(y, undefined, { sensitivity: 'base', numeric: true });
+            });
+        }
+
+        function matchesSearch(row, inputId, keys) {
+            const q = (document.getElementById(inputId)?.value || '').trim().toLowerCase();
+            return !q || keys.some(k => String(row[k] || '').toLowerCase().includes(q));
+        }
+
+        function showSortIndicators(table) {
+            document.querySelectorAll(`[data-sort-ind^="${table}:"]`).forEach(el => {
+                const on = el.dataset.sortInd === `${table}:${tableSort[table].key}`;
+                el.textContent = on ? (tableSort[table].dir > 0 ? ' ▲' : ' ▼') : '';
+            });
+        }
+
+        function sortTable(table, key) {
+            const s = tableSort[table];
+            s.dir = s.key === key ? -s.dir : 1;
+            s.key = key;
+            table === 'users' ? renderUsers() : renderPlayerStrategies();
+        }
+
+        function renderUsers() {
+            const rows = sortRows(usersData.filter(u => matchesSearch(u, 'usersSearch', ['display_name', 'email'])), 'users');
+            const admins = rows.filter(u => u.role === 'admin');
+            const regular = rows.filter(u => u.role !== 'admin');
+            const none = '<tr><td colspan="4" style="padding:10px; text-align:center; color: var(--text-secondary);">No matches.</td></tr>';
+            document.getElementById('adminsTableBody').innerHTML = admins.map(_userRowHtml).join('') || none;
+            document.getElementById('usersTableBody').innerHTML = regular.map(_userRowHtml).join('') || none;
+            showSortIndicators('users');
+        }
+
+        function _userRowHtml(u) {
+            return `
+                        <tr>
+                            <td style="overflow: hidden; text-overflow: ellipsis;">${u.display_name ? escapeHtml(u.display_name) : '<span style="color: var(--text-secondary);">-</span>'}</td>
+                            <td style="overflow: hidden; text-overflow: ellipsis;">${escapeHtml(u.email || '')}</td>
+                            <td>
+                                <select id="role-${u.uid}" class="role-select" style="padding: 5px; background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-primary);">
+                                    <option value="user" ${u.role === 'user' ? 'selected' : ''}>User</option>
+                                    <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
+                                </select>
+                            </td>
+                            <td style="white-space: nowrap;">
+                                <button data-action="updateUserRole" data-arg="${u.uid}" class="btn" style="padding: 5px 10px; font-size: 12px; background: var(--primary-color); color: var(--color-paper); margin-right: 5px;" title="Update Role"><i class="fas fa-save"></i></button>
+                                <button data-action="viewUserStrategies" data-arg="${u.uid}" data-arg2="${u.email}" class="btn" style="padding: 5px 10px; font-size: 12px; background: var(--info-color); color: var(--color-paper); margin-right: 5px;" title="View Strategies"><i class="fas fa-code"></i></button>
+                                ${u.role !== 'admin' ? `<button data-action="${u.disabled ? 'unsuspendUser' : 'suspendUser'}" data-arg="${u.uid}" data-arg2="${u.email}" class="btn" style="padding: 5px 10px; font-size: 12px; background: ${u.disabled ? 'var(--success-color)' : 'var(--warning-color)'}; color: var(--color-paper); margin-right: 5px;" title="${u.disabled ? 'Unsuspend User Account' : 'Suspend User Account'}"><i class="fas ${u.disabled ? 'fa-user-check' : 'fa-user-slash'}"></i></button>` : ''}
+                                ${u.role !== 'admin' ? `<button data-action="revokeUserSessions" data-arg="${u.uid}" data-arg2="${u.email}" class="btn" style="padding: 5px 10px; font-size: 12px; background: var(--danger-color); color: var(--color-paper); margin-right: 5px;" title="Revoke All Sessions"><i class="fas fa-ban"></i></button>` : ''}
+                                <button data-action="deleteUser" data-arg="${u.uid}" data-arg2="${u.email}" class="btn" style="padding: 5px 10px; font-size: 12px; background: var(--danger-color); color: var(--color-paper);" title="Delete User"><i class="fas fa-trash"></i></button>
+                            </td>
+                        </tr>`;
+        }
+
+        async function loadUsers() {
+            try {
+                const res = await fetch('/admin/users');
+                const data = await res.json();
+                if(data.success) {
+                    usersData = data.users;
+                    renderUsers();
+                    document.getElementById('adminsCount').textContent = usersData.filter(u => u.role === 'admin').length;
+                    document.getElementById('regularUsersCount').textContent = usersData.filter(u => u.role !== 'admin').length;
+                    document.getElementById('usersLoading').style.display = 'none';
+                    document.getElementById('usersContent').style.display = 'block';
+                }
+            } catch(e) { console.error(e); }
+        }
+
+        async function updateUserRole(uid) {
+            try {
+                const selectEl = document.getElementById(`role-${uid}`);
+                const newRole = selectEl.value;
+                const res = await fetch('/admin/api/update-role', { 
+                    method: 'POST', 
+                    headers: {'Content-Type': 'application/json'}, 
+                    body: JSON.stringify({uid, role: newRole}) 
+                });
+                const d = await res.json();
+                if(d.success) {
+                    alert('[SUCCESS] ' + d.message);
+                    loadUsers();
+                } else {
+                    alert('[ERROR] ' + d.error);
+                }
+            } catch(e) { alert('[ERROR] ' + e.message); }
+        }
+
+        async function viewUserStrategies(uid, email) {
+            try {
+                showModal('viewUserStrategiesModal');
+                document.getElementById('userStrategiesContent').innerHTML = '<div class="loading">Loading strategies...</div>';
+                
+                const res = await fetch(`/admin/user-strategies/${uid}`);
+                const d = await res.json();
+                
+                if(d.success) {
+                    let html = `<h3 style="margin-top: 0;">Strategies for ${email}</h3>`;
+                    
+                    // Practice Strategies
+                    html += '<h4><i class="fas fa-flask"></i> Practice Strategies (' + d.practice_strategies.length + ')</h4>';
+                    if(d.practice_strategies.length > 0) {
+                        html += '<table style="width: 100%; margin-bottom: 20px;"><thead><tr><th>Name</th><th>Created</th></tr></thead><tbody>';
+                        d.practice_strategies.forEach(s => {
+                            const created = s.created_at ? new Date(s.created_at._seconds * 1000).toLocaleDateString() : 'N/A';
+                            html += `<tr><td>${s.name}</td><td>${created}</td></tr>`;
+                        });
+                        html += '</tbody></table>';
+                    } else {
+                        html += '<p style="color: var(--text-secondary);">No practice strategies</p>';
+                    }
+                    
+                    // Tournament Strategy
+                    html += '<h4><i class="fas fa-trophy"></i> Tournament Strategy</h4>';
+                    if(d.tournament_strategy) {
+                        const updated = d.tournament_strategy.updated_at ? new Date(d.tournament_strategy.updated_at._seconds * 1000).toLocaleDateString() : 'N/A';
+                        html += `<p><strong>Name:</strong> ${d.tournament_strategy.name}<br><strong>Last Updated:</strong> ${updated}</p>`;
+                    } else {
+                        html += '<p style="color: var(--text-secondary);">No tournament strategy</p>';
+                    }
+                    
+                    document.getElementById('userStrategiesContent').innerHTML = html;
+                } else {
+                    document.getElementById('userStrategiesContent').innerHTML = '<p style="color: var(--danger-color);">Error: ' + d.error + '</p>';
+                }
+            } catch(e) { 
+                document.getElementById('userStrategiesContent').innerHTML = '<p style="color: var(--danger-color);">Error: ' + e.message + '</p>';
+            }
+        }
+
+        // Pull every email-looking token out of pasted text or a CSV/TXT file. Splits on commas,
+        // semicolons and whitespace (so CSV columns and one-per-line both work), de-dupes
+        // case-insensitively, and ignores obvious header cells like "email".
+        function parseEmailList(text) {
+            const seen = new Set();
+            const out = [];
+            (text || '').split(/[\s,;]+/).forEach(tok => {
+                const e = tok.trim();
+                if (!e || !e.includes('@')) return;   // skip blanks/headers/non-emails
+                const key = e.toLowerCase();
+                if (seen.has(key)) return;
+                seen.add(key);
+                out.push(e);
+            });
+            return out;
+        }
+
+        // CSV/TXT upload: read the file and merge its emails into the textarea for review.
+        function loadUserCsv(e) {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                const box = document.getElementById('newUserEmails');
+                const merged = parseEmailList((box.value || '') + '\n' + reader.result);
+                box.value = merged.join(', ');
+                e.target.value = '';   // allow re-selecting the same file later
+            };
+            reader.onerror = () => alert('[ERROR] Could not read file');
+            reader.readAsText(file);
+        }
+
+        async function addUser(e) {
+            e.preventDefault();
+            const emails = parseEmailList(document.getElementById('newUserEmails').value);
+            const role = document.getElementById('newUserRole').value;
+            if (!emails.length) { alert('[ERROR] Enter at least one email'); return; }
+            try {
+                const res = await fetch('/admin/add-user', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({emails, role}) });
+                const d = await res.json();
+                if (d.error) { alert('[ERROR] ' + d.error); return; }
+                let msg = '[' + (d.success ? 'SUCCESS' : 'PARTIAL') + '] ' + (d.message || '');
+                if (d.failed && d.failed.length) {
+                    msg += '\n\nFailed:\n' + d.failed.map(f => `• ${f.email}: ${f.error}`).join('\n');
+                }
+                alert(msg);
+                // Refresh the list whenever anything was added; keep the modal open only if some failed.
+                if ((d.created && d.created.length) || (d.existed && d.existed.length)) loadUsers();
+                if (d.success) closeAddUserModal();
+            } catch(e) { alert('[ERROR] ' + e.message); }
+        }
+
+        // Signup Requests Management
+        async function loadSignupRequests() {
+            try {
+                document.getElementById('signupRequestsLoading').style.display = 'block';
+                document.getElementById('signupRequestsEmpty').style.display = 'none';
+                document.getElementById('signupRequestsTable').style.display = 'none';
+                
+                const res = await fetch('/admin/api/signup-requests');
+                const data = await res.json();
+                
+                if (data.success) {
+                    const tbody = document.getElementById('signupRequestsTableBody');
+                    
+                    if (data.requests.length === 0) {
+                        document.getElementById('signupRequestsLoading').style.display = 'none';
+                        document.getElementById('signupRequestsEmpty').style.display = 'block';
+                    } else {
+                        tbody.innerHTML = data.requests.map(req => {
+                            const requestedDate = req.requested_at ? new Date(req.requested_at).toLocaleString() : 'Unknown';
+                            const reason = req.reason ? req.reason.substring(0, 50) + (req.reason.length > 50 ? '...' : '') : '—';
+                            const displayName = req.display_name || '—';
+                            
+                            return `
+                                <tr>
+                                    <td style="padding: 12px;">${req.email}</td>
+                                    <td style="padding: 12px;">${displayName}</td>
+                                    <td style="padding: 12px; font-size: 0.9em;">${requestedDate}</td>
+                                    <td style="padding: 12px; font-size: 0.9em; max-width: 200px; overflow: hidden; text-overflow: ellipsis;" title="${req.reason || ''}">${reason}</td>
+                                    <td style="padding: 12px;">
+                                        <div class="action-buttons">
+                                            <button data-action="approveSignupRequest" data-arg="${req.id}" data-arg2="${req.email}" 
+                                                    class="btn" 
+                                                    style="background: var(--success-color); color: var(--color-paper); padding: 6px 12px;">
+                                                <i class="fas fa-check"></i> Approve
+                                            </button>
+                                            <button data-action="rejectSignupRequest" data-arg="${req.id}" data-arg2="${req.email}" 
+                                                    class="btn" 
+                                                    style="background: var(--danger-color); color: var(--color-paper); padding: 6px 12px;">
+                                                <i class="fas fa-times"></i> Reject
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            `;
+                        }).join('');
+                        
+                        document.getElementById('signupRequestsLoading').style.display = 'none';
+                        document.getElementById('signupRequestsTable').style.display = 'table';
+                    }
+                } else {
+                    document.getElementById('signupRequestsLoading').innerHTML = 
+                        `<div style="color: var(--danger-color);">Error loading signup requests: ${data.error}</div>`;
+                }
+            } catch (error) {
+                document.getElementById('signupRequestsLoading').innerHTML = 
+                    `<div style="color: var(--danger-color);">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function approveSignupRequest(requestId, email) {
+            if (!confirm(`Approve signup request for ${email}?\n\nThis will create their account and grant access.`)) {
+                return;
+            }
+            
+            try {
+                const res = await fetch(`/admin/api/signup-requests/${requestId}/approve`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'}
+                });
+                const data = await res.json();
+                
+                if (data.success) {
+                    alert(`✓ SUCCESS: ${data.message}`);
+                    loadSignupRequests();  // Reload the list
+                    loadUsers();  // Reload users list to show new user
+                } else {
+                    alert(`✗ ERROR: ${data.error}`);
+                }
+            } catch (error) {
+                alert(`✗ ERROR: ${error.message}`);
+            }
+        }
+
+        async function rejectSignupRequest(requestId, email) {
+            const reason = prompt(`Reject signup request for ${email}?\n\nOptional reason (will be logged):`, '');
+            
+            if (reason === null) {
+                return;  // User cancelled
+            }
+            
+            try {
+                const res = await fetch(`/admin/api/signup-requests/${requestId}/reject`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ reason: reason.trim() })
+                });
+                const data = await res.json();
+                
+                if (data.success) {
+                    alert(`✓ SUCCESS: ${data.message}`);
+                    loadSignupRequests();  // Reload the list
+                } else {
+                    alert(`✗ ERROR: ${data.error}`);
+                }
+            } catch (error) {
+                alert(`✗ ERROR: ${error.message}`);
+            }
+        }
+
+        async function suspendUser(uid, email) {
+            if (!confirm(`⚠️ SUSPEND USER: ${email}?\n\nThis will immediately block their access to the system.`)) {
+                return;
+            }
+            
+            try {
+                const res = await fetch(`/admin/api/users/${uid}/suspend`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'}
+                });
+                const data = await res.json();
+                
+                if (data.success) {
+                    alert(`✓ User ${email} has been suspended`);
+                    loadUsers();  // Refresh user list
+                } else {
+                    alert(`✗ ERROR: ${data.error}`);
+                }
+            } catch (error) {
+                alert(`✗ ERROR: ${error.message}`);
+            }
+        }
+
+        async function unsuspendUser(uid, email) {
+            if (!confirm(`✓ UNSUSPEND USER: ${email}?\n\nThis will restore their access to the system.`)) {
+                return;
+            }
+            
+            try {
+                const res = await fetch(`/admin/api/users/${uid}/unsuspend`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'}
+                });
+                const data = await res.json();
+                
+                if (data.success) {
+                    alert(`✓ User ${email} has been unsuspended`);
+                    loadUsers();  // Refresh user list
+                } else {
+                    alert(`✗ ERROR: ${data.error}`);
+                }
+            } catch (error) {
+                alert(`✗ ERROR: ${error.message}`);
+            }
+        }
+
+        async function revokeUserSessions(uid, email) {
+            if (!confirm(`⚠️ REVOKE ALL SESSIONS for ${email}?\n\n⚠️ WARNING: This will immediately log them out of all devices and require re-authentication.\n\nContinue?`)) {
+                return;
+            }
+            
+            try {
+                const res = await fetch(`/admin/api/users/${uid}/revoke-sessions`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'}
+                });
+                const data = await res.json();
+                
+                if (data.success) {
+                    alert(`✓ All sessions revoked for ${email}`);
+                    loadUsers();  // Refresh user list
+                } else {
+                    alert(`✗ ERROR: ${data.error}`);
+                }
+            } catch (error) {
+                alert(`✗ ERROR: ${error.message}`);
+            }
+        }
+
+        async function deleteUser(uid, email) {
+            if(!confirm(`[WARNING] Delete user ${email}?`)) return;
+            try {
+                const res = await fetch('/admin/delete-user', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({uid}) });
+                const d = await res.json();
+                if(d.success) loadUsers();
+                else alert('[ERROR] ' + d.error);
+            } catch(e) { alert('[ERROR] ' + e.message); }
+        }
+
+        // Helper: safely embed JS values into HTML onclick attributes
+        function jsArg(value) {
+            return JSON.stringify(value ?? '').replace(/"/g, '&quot;');
+        }
+
+        // Strategy Management
+        function switchTab(tab) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            document.querySelector(`[data-action="switchTab"][data-arg="${tab}"]`).classList.add('active');
+            document.getElementById(tab + 'Tab').classList.add('active');
+        }
+
+        // Top-level admin tabs (Tournaments / Users / Strategies) — distinct classes so they
+        // don't collide with the Strategy-Management sub-tabs handled by switchTab above.
+        function switchAdminTab(paneId) {
+            document.querySelectorAll('.adm-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.adm-pane').forEach(p => p.classList.remove('active'));
+            const tab = document.querySelector(`[data-action="switchAdminTab"][data-arg="${paneId}"]`);
+            if (tab) tab.classList.add('active');
+            const pane = document.getElementById(paneId);
+            if (pane) pane.classList.add('active');
+        }
+
+        // Tournaments sub-tabs (1v1 / N-Player / OS Simulation).
+        function switchTournamentTab(paneId) {
+            document.querySelectorAll('.trn-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.trn-pane').forEach(p => p.classList.remove('active'));
+            const tab = document.querySelector(`[data-action="switchTournamentTab"][data-arg="${paneId}"]`);
+            if (tab) tab.classList.add('active');
+            const pane = document.getElementById(paneId);
+            if (pane) pane.classList.add('active');
+            if (paneId === 'trnOSSim') loadOSSimSchedule();
+        }
+
+        // Admins / Users sub-tabs inside the User Management pane.
+        function switchUsersTab(paneId) {
+            document.querySelectorAll('.usr-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.usr-pane').forEach(p => p.classList.remove('active'));
+            const tab = document.querySelector(`[data-action="switchUsersTab"][data-arg="${paneId}"]`);
+            if (tab) tab.classList.add('active');
+            const pane = document.getElementById(paneId);
+            if (pane) pane.classList.add('active');
+        }
+
+        // Standalone OS Simulation run (admin): selects participants, runs the core sim and
+        // persists the result so it appears on the Results page OS Simulation tab.
+        async function runOSSimulation() {
+            const name = document.getElementById('osSimName').value;
+            if (!name) { alert('[ERROR] Simulation name required'); return; }
+
+            const selectedIds = Array.from(document.querySelectorAll('#osParticipantsList .os-participant-check:checked')).map(c => c.value);
+            if (selectedIds.length < 2) { alert('[ERROR] Select at least 2 participants'); return; }
+
+            const numCores = parseInt(document.getElementById('osNumCores').value);
+            const coreAssignmentMode = document.getElementById('osCoreAssignmentMode').value;
+            const scheduler = document.getElementById('osSchedulerPolicy').value;
+            const seedInput = document.getElementById('osSeed').value;
+            const seed = seedInput ? parseInt(seedInput) : null;
+
+            if (!(numCores >= 2 && numCores <= 8)) { alert('[ERROR] Number of cores must be between 2 and 8'); return; }
+            if (coreAssignmentMode === 'heterogeneous' && selectedIds.length < numCores) {
+                alert(`[ERROR] Heterogeneous assignment needs at least ${numCores} participants (one per core).`); return;
+            }
+
+            const statusEl = document.getElementById('osSimStatus');
+            const btn = document.getElementById('runOSSimulationBtn');
+            statusEl.style.display = 'block';
+            btn.disabled = true;
+            let p = 0; const iv = setInterval(() => { p += 5; if (p > 90) p = 90; document.getElementById('osProgressFill').style.width = p + '%'; }, 200);
+
+            const payload = {
+                name, selected_ids: selectedIds, num_cores: numCores,
+                core_assignment_mode: coreAssignmentMode, scheduler, seed, save: true
+            };
+
+            try {
+                const response = await fetch('/admin/run-os-simulation', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+                const data = await readJson(response);
+                clearInterval(iv);
+                document.getElementById('osProgressFill').style.width = '100%';
+                statusEl.style.display = 'none';
+                btn.disabled = false;
+                if (!response.ok || (data && data.error)) {
+                    alert('[ERROR] ' + ((data && data.error) || `Request failed (${response.status})`));
+                    return;
+                }
+                renderOSSimulation('osSimResults', data);
+                const note = document.createElement('p');
+                note.style.marginTop = '10px';
+                if (data.saved_id) {
+                    note.style.color = 'var(--success-color)';
+                    note.innerHTML = '<i class="fas fa-check-circle"></i> Saved — visible on the Results page under OS Simulation.';
+                    document.getElementById('osSimResults').appendChild(note);
+                } else if (data.save_error) {
+                    // The run computed fine but persistence failed — surface why instead of silently
+                    // looking like "nothing saved".
+                    note.style.color = 'var(--danger-color)';
+                    note.innerHTML = '<i class="fas fa-exclamation-circle"></i> Save failed: ' + String(data.save_error);
+                    document.getElementById('osSimResults').appendChild(note);
+                }
+            } catch (e) {
+                clearInterval(iv);
+                statusEl.style.display = 'none';
+                btn.disabled = false;
+                alert('[ERROR] ' + e.message);
+            }
+        }
+
+        // Read + validate the OS-sim config shared by run & schedule. Returns null on error (alerts).
+        function _readOSSimConfig() {
+            const name = document.getElementById('osSimName').value;
+            if (!name) { alert('[ERROR] Simulation name required'); return null; }
+            const selectedIds = Array.from(document.querySelectorAll('#osParticipantsList .os-participant-check:checked')).map(c => c.value);
+            if (selectedIds.length < 2) { alert('[ERROR] Select at least 2 participants'); return null; }
+            const numCores = parseInt(document.getElementById('osNumCores').value);
+            const coreAssignmentMode = document.getElementById('osCoreAssignmentMode').value;
+            const scheduler = document.getElementById('osSchedulerPolicy').value;
+            const seedInput = document.getElementById('osSeed').value;
+            const seed = seedInput ? parseInt(seedInput) : null;
+            if (!(numCores >= 2 && numCores <= 8)) { alert('[ERROR] Number of cores must be between 2 and 8'); return null; }
+            if (coreAssignmentMode === 'heterogeneous' && selectedIds.length < numCores) { alert(`[ERROR] Heterogeneous assignment needs at least ${numCores} participants (one per core).`); return null; }
+            return { name, selected_ids: selectedIds, num_cores: numCores, core_assignment_mode: coreAssignmentMode, scheduler, seed };
+        }
+
+        async function scheduleOSSimulation() {
+            const cfg = _readOSSimConfig();
+            if (!cfg) return;
+            const scheduledFor = document.getElementById('osSimScheduleTime').value;
+            if (!scheduledFor) { alert('[ERROR] Scheduled time required'); return; }
+            const btn = document.getElementById('scheduleOSSimBtn');
+            btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Scheduling...';
+            try {
+                const payload = { ...cfg, scheduled_for: new Date(scheduledFor).toISOString() };
+                const res = await fetch('/admin/schedule-os-simulation', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+                });
+                const d = await readJsonOrRedirect(res);
+                btn.disabled = false; btn.innerHTML = '<i class="fas fa-clock"></i> Schedule';
+                if (d && d.success) {
+                    alert('OS simulation scheduled. It is running now and will be revealed at the scheduled time.');
+                    loadOSSimSchedule();
+                } else {
+                    alert('[ERROR] ' + ((d && d.error) || `Schedule failed (HTTP ${res.status})`));
+                }
+            } catch (e) {
+                btn.disabled = false; btn.innerHTML = '<i class="fas fa-clock"></i> Schedule';
+                alert('[ERROR] ' + e.message);
+            }
+        }
+
+        async function loadOSSimSchedule() {
+            const container = document.getElementById('osSimScheduleContainer');
+            const loading = document.getElementById('osSimScheduleLoading');
+            if (loading) loading.style.display = 'block';
+            try {
+                const res = await fetch('/api/os-simulation/schedule');
+                const d = await res.json();
+                if (loading) loading.style.display = 'none';
+                const items = (d && d.schedules) || [];
+                if (!items.length) { container.innerHTML = '<p style="color: var(--text-secondary);">No upcoming scheduled OS simulations.</p>'; return; }
+                container.innerHTML = items.map(s => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; background: var(--bg-hover); padding:10px 14px; border-radius:6px; margin-bottom:8px;">
+                        <div><strong>${(s.name || 'OS Simulation')}</strong>
+                            <div style="font-size:0.85em; color:var(--text-secondary);">${s.num_cores} cores · ${s.scheduler} · ${s.core_assignment_mode} · reveals ${new Date(s.scheduled_for).toLocaleString()}</div>
+                        </div>
+                        <button class="btn" style="background: var(--danger-color); color:var(--color-paper);" data-action="cancelOSSimSchedule" data-arg="${s.id}"><i class="fas fa-times"></i> Cancel</button>
+                    </div>`).join('');
+            } catch (e) {
+                if (loading) loading.style.display = 'none';
+                container.innerHTML = '<p style="color: var(--danger-color);">Error loading schedule</p>';
+            }
+        }
+
+        async function cancelOSSimSchedule(id) {
+            if (!confirm('Cancel this scheduled OS simulation?')) return;
+            try {
+                const res = await fetch(`/admin/cancel-os-simulation/${id}`, { method: 'POST', headers: {'Content-Type': 'application/json'} });
+                const d = await readJsonOrRedirect(res);
+                if (d && d.success) loadOSSimSchedule();
+                else alert('[ERROR] ' + ((d && d.error) || 'Cancel failed'));
+            } catch (e) { alert('[ERROR] ' + e.message); }
+        }
+
+        async function loadPracticeStrategies() {
+            try {
+                const res = await fetch('/admin/practice-strategies');
+                const d = await res.json();
+                if(d.success) {
+                    practiceStrategies = d.strategies;
+                    document.getElementById('practiceStrategiesBody').innerHTML = d.strategies.map(s => {
+                        const id = s.id || s.strategy_id || '';
+                        return `
+                        <tr>
+                            <td>
+                                <span class="mono-token" style="font-size: 0.9em;">${id.substring(0, 8)}...</span>
+                                <button class="btn" data-action="copyToClipboard" data-arg="${escapeHtml(id)}" data-pass-this title="Copy ID" style="padding: 2px 6px; font-size: 0.8em; margin-left: 5px; background: var(--bg-hover); color: var(--text-secondary);">
+                                    <i class="fas fa-copy"></i>
+                                </button>
+                            </td>
+                            <td>${s.name}</td>
+                            <td>
+                                <button data-action="editStrategy" data-arg="${escapeHtml(id)}" data-arg2="practice" class="btn btn-primary" title="Edit"><i class="fas fa-edit"></i></button>
+                                <button data-action="deleteStrategy" data-arg="${escapeHtml(id)}" data-arg2="practice" data-arg3="${escapeHtml(s.name)}" class="btn btn-danger" title="Delete"><i class="fas fa-trash"></i></button>
+                            </td>
+                        </tr>
+                    `;}).join('');
+                    document.getElementById('practiceStrategiesLoading').style.display = 'none';
+                    document.getElementById('practiceStrategiesTable').style.display = 'table';
+                }
+            } catch(e){}
+        }
+
+        // Open or close player submissions, then reload so every part of the page agrees.
+        async function toggleSubmissions(action) {
+            const open = action === 'open';
+            if (!open && !confirm('Close submissions? Players will not be able to submit or update until you reopen them.')) return;
+            const btn = document.getElementById('submissionsToggleBtn');
+            btn.disabled = true;
+            try {
+                const message = document.getElementById('submissionsMessage').value;
+                const res = await fetch('/admin/api/submissions', { method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ open, message }) });
+                const d = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(d.error || 'Could not change submissions');
+                const snap = document.getElementById('snapshotOnClose');
+                if (!open && snap && snap.checked) {
+                    // Freeze the strategies right after closing, so nothing changes in between.
+                    const r = await fetch('/admin/api/snapshots', { method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ label: message.slice(0, 80) }) });
+                    const sd = await r.json().catch(() => ({}));
+                    if (!r.ok) alert('Submissions are closed, but the snapshot failed: ' + (sd.error || r.status));
+                }
+                window.location.reload();
+            } catch (e) {
+                alert(e.message);
+                btn.disabled = false;
+            }
+        }
+
+        // ---- Strategy snapshots ----
+        function snapEsc(v) { const d = document.createElement('div'); d.textContent = v == null ? '' : String(v); return d.innerHTML; }
+        async function loadSnapshots() {
+            const body = document.getElementById('snapshotsBody');
+            if (!body) return;
+            try {
+                const r = await fetch('/admin/api/snapshots');
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || 'Could not load snapshots');
+                const list = d.snapshots || [];
+                body.innerHTML = list.length ? list.map(sn => `<tr>
+                    <td style="padding:6px;">${snapEsc(sn.label)}</td>
+                    <td style="padding:6px;">${snapEsc((sn.created_at || '').replace('T', ' ').replace('Z', ''))}</td>
+                    <td style="padding:6px;">${snapEsc(sn.count)}</td>
+                    <td style="padding:6px;">
+                        <button class="btn btn-primary" data-action="downloadSnapshot" data-arg="${snapEsc(sn.id)}" data-arg2="${snapEsc(sn.label)}">Download</button>
+                        <button class="btn btn-danger" data-action="deleteSnapshot" data-arg="${snapEsc(sn.id)}">Delete</button>
+                    </td></tr>`).join('')
+                    : '<tr><td colspan="4" style="padding:6px;">No snapshots yet.</td></tr>';
+            } catch (e) { body.innerHTML = `<tr><td colspan="4" style="padding:6px;">${snapEsc(e.message)}</td></tr>`; }
+        }
+        async function takeSnapshot() {
+            const msg = document.getElementById('snapshotMsg');
+            msg.textContent = 'Taking snapshot...';
+            try {
+                const r = await fetch('/admin/api/snapshots', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ label: document.getElementById('snapshotLabel').value }) });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || 'Snapshot failed');
+                msg.textContent = `Saved "${d.label}" with ${d.count} strategies.`;
+                document.getElementById('snapshotLabel').value = '';
+                loadSnapshots();
+            } catch (e) { msg.textContent = e.message; }
+        }
+        // Download one snapshot as JSON (with authors), for marking and safekeeping.
+        async function downloadSnapshot(id, label) {
+            const r = await fetch('/admin/api/snapshots/' + encodeURIComponent(id));
+            const d = await r.json();
+            if (!r.ok) { alert(d.error || 'Download failed'); return; }
+            const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'snapshot-' + (label || id).replace(/[^A-Za-z0-9_-]+/g, '_') + '.json';
+            a.click();
+            URL.revokeObjectURL(a.href);
+        }
+        async function deleteSnapshot(id) {
+            if (!confirm('Delete this snapshot? This cannot be undone.')) return;
+            const r = await fetch('/admin/api/snapshots/' + encodeURIComponent(id) + '/delete', { method: 'POST' });
+            if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || 'Delete failed'); }
+            loadSnapshots();
+        }
+        document.addEventListener('DOMContentLoaded', loadSnapshots);
+
+        // Open or close the public sign-up page, then reload.
+        async function toggleSignups(action) {
+            const open = action === 'open';
+            if (!open && !confirm('Close the sign-up page? New players will not be able to request access until you reopen it.')) return;
+            const btn = document.getElementById('signupToggleBtn');
+            btn.disabled = true;
+            try {
+                const res = await fetch('/admin/api/signup', { method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ open, message: document.getElementById('signupMessage').value }) });
+                const d = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(d.error || 'Could not change sign-ups');
+                window.location.reload();
+            } catch (e) {
+                alert(e.message);
+                btn.disabled = false;
+            }
+        }
+
+        // Switch auto-approve on or off, then reload.
+        async function toggleAutoApprove(action) {
+            const enabled = action === 'on';
+            if (enabled && !confirm('Turn on auto-approve? Anyone who requests access will be approved straight away, whatever their email. Turn it off again once your players have joined.')) return;
+            const btn = document.getElementById('autoApproveToggleBtn');
+            btn.disabled = true;
+            try {
+                const res = await fetch('/admin/api/signup-auto-approve', { method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enabled }) });
+                const d = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(d.error || 'Could not change auto-approve');
+                window.location.reload();
+            } catch (e) {
+                alert(e.message);
+                btn.disabled = false;
+            }
+        }
+
+        async function loadTournamentStrategies() {
+            try {
+                const res = await fetch('/admin/tournament-strategies');
+                const d = await res.json();
+                if(d.success) {
+                    tournamentStrategies = d.strategies;
+                    // Players (submissions) vs bots (admin-made / auto-registered on publish) live in
+                    // different tabs: players here, bots under "Artificial Players".
+                    playerStrategies = d.strategies.filter(s => s.type !== 'bot');
+                    const bots = d.strategies.filter(s => s.type === 'bot');
+                    renderPlayerStrategies();
+                    document.getElementById('tournamentStrategiesLoading').style.display = 'none';
+                    document.getElementById('tournamentStrategiesTable').style.display = 'table';
+
+                    renderArtificialPlayers(bots);
+                }
+            } catch(e){}
+        }
+
+        function renderPlayerStrategies() {
+            const players = sortRows(playerStrategies.filter(s => matchesSearch(s, 'playersSearch', ['name', 'user_email'])), 'players');
+            const empty = playerStrategies.length ? 'No matches.' : 'No player submissions yet.';
+            document.getElementById('tournamentStrategiesBody').innerHTML = players.map(s => {
+                        const id = s.user_id || s.id || '';
+                        return `
+                        <tr>
+                            <td>
+                                <span class="mono-token" style="font-size: 0.9em;">${id.substring(0, 8)}...</span>
+                                <button class="btn" data-action="copyToClipboard" data-arg="${escapeHtml(id)}" data-pass-this title="Copy ID" style="padding: 2px 6px; font-size: 0.8em; margin-left: 5px; background: var(--bg-hover); color: var(--text-secondary);">
+                                    <i class="fas fa-copy"></i>
+                                </button>
+                            </td>
+                            <td>${escapeHtml(s.name)}</td>
+                            <td>${escapeHtml(s.user_email || 'Unknown')}</td>
+                            <td>
+                                <button data-action="editStrategy" data-arg="${escapeHtml(id)}" data-arg2="tournament" class="btn btn-primary" title="Edit"><i class="fas fa-edit"></i></button>
+                                <button data-action="deleteStrategy" data-arg="${escapeHtml(id)}" data-arg2="tournament" data-arg3="${escapeHtml(s.name)}" class="btn btn-danger" title="Delete"><i class="fas fa-trash"></i></button>
+                            </td>
+                        </tr>
+                    `;}).join('') || `<tr><td colspan="4" style="text-align:center; color: var(--text-secondary);">${empty}</td></tr>`;
+            showSortIndicators('players');
+        }
+
+        // Render the bots into the Artificial Players tab — same table layout as the
+        // Practice Gallery / Submitted Strategies tables (ID · Name · Actions).
+        function renderArtificialPlayers(bots) {
+            const countEl = document.getElementById('botCount');
+            if (countEl) countEl.textContent = bots.length;
+            const body = document.getElementById('artificialPlayersBody');
+            if (!body) return;
+            body.innerHTML = bots.map(s => {
+                const id = s.user_id || s.id || '';
+                return `
+                <tr>
+                    <td>
+                        <span class="mono-token" style="font-size: 0.9em;">${id.substring(0, 8)}...</span>
+                        <button class="btn" data-action="copyToClipboard" data-arg="${escapeHtml(id)}" data-pass-this title="Copy ID" style="padding: 2px 6px; font-size: 0.8em; margin-left: 5px; background: var(--bg-hover); color: var(--text-secondary);"><i class="fas fa-copy"></i></button>
+                    </td>
+                    <td>${escapeHtml(s.name)}</td>
+                    <td>
+                        <button data-action="editStrategy" data-arg="${escapeHtml(id)}" data-arg2="tournament" class="btn btn-primary" title="Edit"><i class="fas fa-edit"></i></button>
+                        <button data-action="deleteStrategy" data-arg="${escapeHtml(id)}" data-arg2="tournament" data-arg3="${escapeHtml(s.name)}" class="btn btn-danger" title="Delete"><i class="fas fa-trash"></i></button>
+                    </td>
+                </tr>`;
+            }).join('') || '<tr><td colspan="3" style="padding:10px; text-align:center; color: var(--text-secondary);">No artificial players yet.</td></tr>';
+            const loading = document.getElementById('artificialPlayersLoading');
+            const table = document.getElementById('artificialPlayersTable');
+            if (loading) loading.style.display = 'none';
+            if (table) table.style.display = 'table';
+        }
+
+        // Retained for the (hidden) legacy participant panes so their Toggle All isn't a dangling action.
+        function toggleAllParticipants() {
+            const checks = document.querySelectorAll('.participant-check');
+            const allChecked = checks.length > 0 && Array.from(checks).every(c => c.checked);
+            checks.forEach(c => c.checked = !allChecked);
+        }
+
+        async function createPracticeStrategy(e) {
+            e.preventDefault();
+            const name = document.getElementById('practiceStrategyName').value;
+            const code = document.getElementById('practiceStrategyCode').value;
+            try {
+                const res = await fetch('/save-strategy', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ name, code })
+                });
+                const d = await res.json();
+                alert(d.success ? ('[SUCCESS] ' + (d.message || 'Strategy added')) : '[ERROR] ' + d.error);
+                if (d.success) {
+                    document.getElementById('practiceStrategyName').value = '';
+                    loadPracticeStrategies();
+                }
+            } catch(err) { alert('[ERROR] ' + err.message); }
+        }
+
+        async function createBot(e) {
+            e.preventDefault();
+            const name = document.getElementById('botName').value;
+            const code = document.getElementById('botCode').value;
+            try {
+                const res = await fetch('/admin/add-bot-strategy', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ name, code })
+                });
+                const d = await res.json();
+                alert(d.success ? '[SUCCESS] Bot created' : '[ERROR] ' + d.error);
+                if(d.success) {
+                    document.getElementById('botName').value = '';
+                    loadTournamentStrategies(); // Refresh lists
+                    switchTab('tournament'); // Switch to list view
+                }
+            } catch(e) { alert('[ERROR] ' + e.message); }
+        }
+
+        function editStrategy(id, type) {
+            if (!id) {
+                alert('[ERROR] Missing strategy ID');
+                return;
+            }
+            const endpoint = type === 'practice' ? `/admin/practice-strategy/${id}` : `/admin/tournament-strategy/${id}`;
+            fetch(endpoint).then(r => r.json()).then(d => {
+                if(d.success) {
+                    currentEditStrategy = { id, type, data: d.strategy };
+                    document.getElementById('editStrategyName').value = d.strategy.name;
+                    document.getElementById('editStrategyCode').value = d.strategy.code;
+                    showModal('editStrategyModal');
+                }
+            });
+        }
+
+        document.getElementById('editStrategyForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            if(!currentEditStrategy) return;
+            const name = document.getElementById('editStrategyName').value;
+            const code = document.getElementById('editStrategyCode').value;
+            const endpoint = currentEditStrategy.type === 'practice' ? '/admin/update-practice-strategy' : '/admin/update-tournament-strategy';
+            try {
+                const res = await fetch(endpoint, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ strategy_id: currentEditStrategy.id, name, code }) });
+                const d = await res.json();
+                alert(d.success ? '[SUCCESS] Updated' : '[ERROR] ' + d.error);
+                if(d.success) { closeModal('editStrategyModal'); currentEditStrategy.type === 'practice' ? loadPracticeStrategies() : loadTournamentStrategies(); }
+            } catch(e) { alert('[ERROR] ' + e.message); }
+        });
+
+        async function deleteStrategy(id, type, name) {
+            if (!id) {
+                alert('[ERROR] Missing strategy ID');
+                return;
+            }
+            if(!confirm(`[WARNING] Delete strategy "${name}"?`)) return;
+            const endpoint = type === 'practice' ? '/admin/delete-practice-strategy' : '/admin/delete-tournament-strategy';
+            try {
+                const res = await fetch(endpoint, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ strategy_id: id }) });
+                const d = await res.json();
+                if(d.success) type === 'practice' ? loadPracticeStrategies() : loadTournamentStrategies();
+                else alert('[ERROR] ' + d.error);
+            } catch(e) { alert('[ERROR] ' + e.message); }
+        }
+
+        // Tournament Control
+        function getPayoffMatrix() {
+            return {
+                'CC': [parseInt(document.getElementById('cc_a').value), parseInt(document.getElementById('cc_b').value)],
+                'CD': [parseInt(document.getElementById('cd_a').value), parseInt(document.getElementById('cd_b').value)],
+                'DC': [parseInt(document.getElementById('dc_a').value), parseInt(document.getElementById('dc_b').value)],
+                'DD': [parseInt(document.getElementById('dd_a').value), parseInt(document.getElementById('dd_b').value)]
+            };
+        }
+        function resetPayoffMatrix() {
+            document.getElementById('cc_a').value=3; document.getElementById('cc_b').value=3;
+            document.getElementById('cd_a').value=0; document.getElementById('cd_b').value=5;
+            document.getElementById('dc_a').value=5; document.getElementById('dc_b').value=0;
+            document.getElementById('dd_a').value=1; document.getElementById('dd_b').value=1;
+        }
+        function updateWeights() {
+            const t = parseInt(document.getElementById('winWeight').value) + parseInt(document.getElementById('coopWeight').value) + parseInt(document.getElementById('pointsWeight').value);
+            document.getElementById('winWeightValue').innerText = document.getElementById('winWeight').value;
+            document.getElementById('coopWeightValue').innerText = document.getElementById('coopWeight').value;
+            document.getElementById('pointsWeightValue').innerText = document.getElementById('pointsWeight').value;
+            document.getElementById('weightStatus').style.color = t===100 ? 'var(--success-color)' : 'var(--danger-color)';
+            document.getElementById('weightStatus').innerText = `Total: ${t}%` + (t===100?' ✓':'');
+        }
+        function resetWeights() {
+            document.getElementById('winWeight').value=34; document.getElementById('coopWeight').value=33; document.getElementById('pointsWeight').value=33; updateWeights();
+        }
+
+        function resetTournament() {
+            if(confirm('[WARNING] Reset tournament? This deletes ALL strategies.')) {
+                if(confirm('🚨 FINAL CHECK: Are you sure?')) {
+                    fetch('/admin/reset-tournament', {method: 'POST'})
+                    .then(r => r.json())
+                    .then(d => { alert(d.success ? '[SUCCESS] Reset complete' : '[ERROR] ' + d.error); if(d.success) location.reload(); });
+                }
+            }
+        }
+
+        function toggleWeights(disabled) {
+            document.getElementById('winWeight').disabled = disabled;
+            document.getElementById('coopWeight').disabled = disabled;
+            document.getElementById('pointsWeight').disabled = disabled;
+            document.getElementById('weightStatus').style.opacity = disabled ? '0.5' : '1';
+            if(disabled) {
+                document.getElementById('weightStatus').innerText = "Optimized by grid search";
+                document.getElementById('weightStatus').style.color = "var(--primary-color)";
+            } else {
+                updateWeights();
+            }
+        }
+
+        // Parse a response as JSON, but surface a readable error when the server
+        // returns an HTML page (e.g. a proxy timeout / 500) instead of JSON.
+        // Without this, JSON.parse throws the opaque "Unexpected token '<'".
+        async function readJson(response) {
+            const ct = response.headers.get('content-type') || '';
+            if (!ct.includes('application/json')) {
+                let text = '';
+                try { text = (await response.text()).slice(0, 200); } catch (e) {}
+                throw new Error(`Server returned ${response.status} ${response.statusText}. ${text}`.trim());
+            }
+            return await response.json();
+        }
+
+        function finishTournamentUI(ui) {
+            if (ui.iv) clearInterval(ui.iv);
+            const fill = document.getElementById(ui.progressFillId);
+            if (fill) fill.style.width = '100%';
+            setTimeout(() => {
+                const st = document.getElementById(ui.statusId);
+                if (st) st.style.display = 'none';
+                const btn = document.getElementById(ui.btnId);
+                if (btn) btn.disabled = false;
+            }, 300);
+        }
+
+        // Poll an async tournament job until it completes or fails. The fake
+        // progress bar (ui.iv) keeps animating until we finish.
+        // Render a finished tournament inline in the admin panel (it is still saved to the
+        // Results page). Fetches the full record so we get the leaderboard + matches for charts.
+        async function renderAdminTournamentResult(ui, data) {
+            const el = document.getElementById(ui.resultsId || 'adminTournamentResults');
+            if (!el) { alert('[COMPLETED] Winner: ' + (data.winner || '—')); return; }
+            const id = data.tournament_id;
+            let tournament = null;
+            if (id) {
+                try {
+                    const ep = ui.kind === 'nplayer' ? `/api/nplayer/tournament/${id}` : `/api/tournament/${id}`;
+                    const res = await fetch(ep);
+                    const j = await readJson(res);
+                    tournament = j.tournament || j;
+                } catch (e) { /* fall back to header-only */ }
+            }
+            const chartsId = (ui.resultsId || 'adminTournamentResults') + 'Charts';
+            el.innerHTML = `<div style="background: var(--bg-hover); border-left:4px solid var(--success-color); padding:12px 15px; border-radius:8px; margin-bottom:15px;">
+                    <strong>Tournament complete.</strong> Winner: ${data.winner ? data.winner : '—'}.
+                    ${id ? ` &middot; <a href="/results" target="_blank">View on results page</a>` : ''}
+                </div>
+                ${tournament ? `<div id="${chartsId}"></div>` : '<div style="color:var(--text-secondary);">Saved. Open the results page to view full details.</div>'}`;
+            if (tournament && typeof renderPDResults === 'function') renderPDResults(chartsId, tournament);
+            el.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        async function pollTournamentJob(jobId, ui) {
+            const startedAt = Date.now();
+            const maxMs = 20 * 60 * 1000; // 20 minute safety cap
+            while (true) {
+                await new Promise(r => setTimeout(r, 2500));
+                if (Date.now() - startedAt > maxMs) {
+                    finishTournamentUI(ui);
+                    alert('[ERROR] Tournament is taking unusually long (>20 min). It may still finish — check the Results page later.');
+                    return;
+                }
+                let data;
+                try {
+                    const res = await fetch(`/admin/tournament-job/${jobId}`);
+                    data = await readJson(res);
+                } catch (e) {
+                    // Transient network/parse error — keep polling.
+                    continue;
+                }
+                if (data.status === 'completed') {
+                    finishTournamentUI(ui);
+                    await renderAdminTournamentResult(ui, data);
+                    return;
+                }
+                if (data.status === 'failed') {
+                    finishTournamentUI(ui);
+                    alert('[ERROR] Tournament failed: ' + (data.error || 'Unknown error'));
+                    return;
+                }
+                // queued / running -> keep waiting
+            }
+        }
+
+        function runTournament() {
+            const name = document.getElementById('tournamentName').value;
+            if(!name) { alert('[ERROR] Name required'); return; }
+
+            // Get selected participants
+            const selectedIds = Array.from(document.querySelectorAll('.participant-check:checked')).map(c => c.value);
+            if(selectedIds.length < 2) { alert('[ERROR] Select at least 2 participants'); return; }
+
+            const modes = [];
+            if(document.getElementById('mode_standard').checked) modes.push('standard');
+            if(document.getElementById('mode_discounted').checked) modes.push('discounted');
+            if(document.getElementById('mode_stochastic').checked) modes.push('stochastic');
+            if(document.getElementById('mode_random').checked) modes.push('random');
+
+            if(modes.length === 0) { alert('[ERROR] Select at least one game mode'); return; }
+
+            const discount_factor = parseFloat(document.getElementById('discountFactor').value);
+            const stochastic_prob = parseFloat(document.getElementById('stochasticProb').value);
+
+            const rounds = parseInt(document.getElementById('tournamentRounds').value);
+            const seedInput = document.getElementById('tournamentSeed').value;
+            const seed = seedInput ? parseInt(seedInput) : null;
+            
+            // Weights (ignored if Weight Optimization is on, but sent anyway)
+            const weights = {
+                win_rate: parseInt(document.getElementById('winWeight').value)/100,
+                cooperation: parseInt(document.getElementById('coopWeight').value)/100,
+                points: parseInt(document.getElementById('pointsWeight').value)/100
+            };
+            if(Math.round((weights.win_rate+weights.cooperation+weights.points)*100) !== 100) { alert('[ERROR] Weights must be 100%'); return; }
+
+            // OS core simulation is now a separate "OS Simulation" tab (standalone run).
+            document.getElementById('tournamentStatus').style.display = 'block';
+            document.getElementById('runTournamentBtn').disabled = true;
+
+            // Fake progress
+            let p = 0; const iv = setInterval(() => { p+=5; if(p>90) p=90; document.getElementById('progressFill').style.width=p+'%'; }, 200);
+
+
+        const payload = {
+                name,
+                rounds,
+                weights,
+                payoff_matrix: getPayoffMatrix(),
+                modes: modes,
+                discount_factor: discount_factor,
+                stochastic_prob: stochastic_prob,
+                selected_ids: selectedIds,
+            };
+
+            const ui = { progressFillId: 'progressFill', statusId: 'tournamentStatus', btnId: 'runTournamentBtn', iv, kind: '1v1', resultsId: 'adminTournamentResults' };
+            (async () => {
+                try {
+                    const response = await fetch('/admin/run-tournament', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(payload)
+                    });
+                    const d = await readJson(response);
+                    if (!d.job_id) {
+                        finishTournamentUI(ui);
+                        alert('[ERROR] ' + (d.error || 'Failed to start tournament'));
+                        return;
+                    }
+                    await pollTournamentJob(d.job_id, ui);
+                } catch (e) {
+                    finishTournamentUI(ui);
+                    alert('[ERROR] ' + e.message);
+                }
+            })();
+        }
+        // N-Player Tournament Functions
+        function toggleNPlayerCacheFields() { /* cache knobs removed: fixed industry-standard hierarchy */ }
+
+        function toggleNPlayerPayoffFields() {
+            const type = document.getElementById('nplayerPayoffType').value;
+            document.getElementById('nplayerPublicGoodsFields').style.display = (type === 'public_goods') ? 'block' : 'none';
+            const pairwiseFields = document.getElementById('nplayerPairwiseFields');
+            if (pairwiseFields) pairwiseFields.style.display = (type === 'pairwise_matrix') ? 'block' : 'none';
+            else document.getElementById('nplayerPairwiseNote').style.display = (type === 'pairwise_matrix') ? 'block' : 'none';
+            const kcoopFields = document.getElementById('nplayerKcoopFields');
+            if (kcoopFields) kcoopFields.style.display = (type === 'kcoop_tensor') ? 'block' : 'none';
+
+            // Reset alpha field visibility for public goods
+            if (type === 'public_goods') {
+                toggleNPlayerAlphaField();
+            }
+        }
+
+        function toggleNPlayerAlphaField() {
+            const nonlinear = document.getElementById('nplayerNonlinear').value;
+            document.getElementById('nplayerAlphaField').style.display = (nonlinear === 'power') ? 'block' : 'none';
+        }
+
+        async function scheduleNPlayerTournament() {
+            const name = document.getElementById('nplayerTournamentName').value;
+            const scheduledFor = document.getElementById('nplayerScheduleTime').value;
+
+            if (!name) { alert('[ERROR] Tournament name required'); return; }
+            if (!scheduledFor) { alert('[ERROR] Scheduled time required'); return; }
+
+            // Get selected participants
+            const selectedIds = Array.from(document.querySelectorAll('#nplayerParticipantsList .participant-check:checked')).map(c => c.value);
+            if (selectedIds.length < 2) { alert('[ERROR] Select at least 2 participants'); return; }
+
+            const rounds = parseInt(document.getElementById('nplayerRounds').value);
+            const groupSizeInput = document.getElementById('nplayerGroupSize').value;
+            const groupSize = groupSizeInput ? parseInt(groupSizeInput) : null;
+            const seedInput = document.getElementById('nplayerSeed').value;
+            const seed = seedInput ? parseInt(seedInput) : null;
+
+            // Game modes
+            const modes = [];
+            const stdEl = document.getElementById('nplayerModeStandard');
+            const discEl = document.getElementById('nplayerModeDiscounted');
+            const stochEl = document.getElementById('nplayerModeStochastic');
+            const randEl = document.getElementById('nplayerModeRandom');
+            if (stdEl && stdEl.checked) modes.push('standard');
+            if (discEl && discEl.checked) modes.push('discounted');
+            if (stochEl && stochEl.checked) modes.push('stochastic');
+            if (randEl && randEl.checked) modes.push('random');
+            if (modes.length === 0) modes.push('standard');
+
+            const discountFactorEl = document.getElementById('nplayerDiscountFactor');
+            const stochasticProbEl = document.getElementById('nplayerStochasticProb');
+            const discountFactorRaw = discountFactorEl ? discountFactorEl.value : '';
+            const stochasticProbRaw = stochasticProbEl ? stochasticProbEl.value : '';
+            const discountFactorVal = (discountFactorRaw === undefined || discountFactorRaw === null || discountFactorRaw === '') ? null : parseFloat(discountFactorRaw);
+            const stochasticProbVal = (stochasticProbRaw === undefined || stochasticProbRaw === null || stochasticProbRaw === '') ? null : parseFloat(stochasticProbRaw);
+            const discountFactor = (discountFactorVal === null || Number.isNaN(discountFactorVal)) ? null : discountFactorVal;
+            const stochasticProb = (stochasticProbVal === null || Number.isNaN(stochasticProbVal)) ? null : stochasticProbVal;
+
+            // Build payoff model
+            const payoffType = document.getElementById('nplayerPayoffType').value;
+            let payoffModel = { type: payoffType };
+
+            if (payoffType === 'public_goods') {
+                const benefit = parseFloat(document.getElementById('nplayerBenefit').value);
+                const cost = parseFloat(document.getElementById('nplayerCost').value);
+                const nonlinear = document.getElementById('nplayerNonlinear').value;
+
+                payoffModel.b = benefit;
+                payoffModel.c = cost;
+
+                if (nonlinear === 'power') {
+                    payoffModel.nonlinear = 'power';
+                    payoffModel.alpha = parseFloat(document.getElementById('nplayerAlpha').value);
+                } else {
+                    payoffModel.nonlinear = 'linear';
+                }
+            } else if (payoffType === 'pairwise_matrix') {
+                const aggregate = document.getElementById('nplayerPairwiseAggregate').value;
+                payoffModel.aggregate = aggregate;
+                const npMv = id => parseInt(document.getElementById(id).value);
+                payoffModel.payoff_matrix = {
+                    'CC': [npMv('np_cc_a'), npMv('np_cc_b')],
+                    'CD': [npMv('np_cd_a'), npMv('np_cd_b')],
+                    'DC': [npMv('np_dc_a'), npMv('np_dc_b')],
+                    'DD': [npMv('np_dd_a'), npMv('np_dd_b')]
+                };
+            } else if (payoffType === 'kcoop_tensor') {
+                try {
+                    payoffModel.u_C = JSON.parse(document.getElementById('nplayerKcoopUc').value);
+                    payoffModel.u_D = JSON.parse(document.getElementById('nplayerKcoopUd').value);
+                } catch (e) { alert('[ERROR] u_C and u_D must be valid JSON arrays'); return; }
+            }
+
+            try {
+                const payload = {
+                    name: name,
+                    scheduled_for: new Date(scheduledFor).toISOString(),
+                    rounds: rounds,
+                    group_size: groupSize,
+                    seed: seed,
+                    selected_ids: selectedIds,
+                    payoff_model: payoffModel,
+                    modes: modes,
+                    discount_factor: discountFactor,
+                    stochastic_prob: stochasticProb,
+                };
+
+                document.getElementById('scheduleNPlayerBtn').disabled = true;
+                document.getElementById('scheduleNPlayerBtn').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Scheduling...';
+
+                const response = await fetch('/admin/schedule-nplayer-tournament', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await readJsonOrRedirect(response);
+                
+                document.getElementById('scheduleNPlayerBtn').disabled = false;
+                document.getElementById('scheduleNPlayerBtn').innerHTML = '<i class="fas fa-clock"></i> Schedule';
+                
+                if (data && data.success) {
+                    alert('Tournament scheduled. It is running now and results will be revealed at the scheduled time.');
+                    loadNPlayerSchedule();
+                } else {
+                    const msg = (data && data.error) ? data.error : `Schedule failed (HTTP ${response.status})`;
+                    alert('[ERROR] ' + msg);
+                }
+            } catch (e) {
+                document.getElementById('scheduleNPlayerBtn').disabled = false;
+                document.getElementById('scheduleNPlayerBtn').textContent = 'Schedule';
+                alert('[ERROR] ' + e.message);
+            }
+        }
+
+        async function runNPlayerTournament() {
+            const name = document.getElementById('nplayerTournamentName').value;
+            if (!name) { alert('[ERROR] Tournament name required'); return; }
+
+            // Get selected participants
+            const selectedIds = Array.from(document.querySelectorAll('#nplayerParticipantsList .participant-check:checked')).map(c => c.value);
+            if (selectedIds.length < 2) { alert('[ERROR] Select at least 2 participants'); return; }
+
+            const rounds = parseInt(document.getElementById('nplayerRounds').value);
+            const groupSizeInput = document.getElementById('nplayerGroupSize').value;
+            const groupSize = groupSizeInput ? parseInt(groupSizeInput) : null;
+            const seedInput = document.getElementById('nplayerSeed').value;
+            const seed = seedInput ? parseInt(seedInput) : null;
+
+            // Game modes
+            const modes = [];
+            const stdEl = document.getElementById('nplayerModeStandard');
+            const discEl = document.getElementById('nplayerModeDiscounted');
+            const stochEl = document.getElementById('nplayerModeStochastic');
+            const randEl = document.getElementById('nplayerModeRandom');
+            if (stdEl && stdEl.checked) modes.push('standard');
+            if (discEl && discEl.checked) modes.push('discounted');
+            if (stochEl && stochEl.checked) modes.push('stochastic');
+            if (randEl && randEl.checked) modes.push('random');
+            if (modes.length === 0) modes.push('standard');
+
+            const discountFactorEl = document.getElementById('nplayerDiscountFactor');
+            const stochasticProbEl = document.getElementById('nplayerStochasticProb');
+            const discountFactorRaw = discountFactorEl ? discountFactorEl.value : '';
+            const stochasticProbRaw = stochasticProbEl ? stochasticProbEl.value : '';
+            const discountFactorVal = (discountFactorRaw === undefined || discountFactorRaw === null || discountFactorRaw === '') ? null : parseFloat(discountFactorRaw);
+            const stochasticProbVal = (stochasticProbRaw === undefined || stochasticProbRaw === null || stochasticProbRaw === '') ? null : parseFloat(stochasticProbRaw);
+            const discountFactor = (discountFactorVal === null || Number.isNaN(discountFactorVal)) ? null : discountFactorVal;
+            const stochasticProb = (stochasticProbVal === null || Number.isNaN(stochasticProbVal)) ? null : stochasticProbVal;
+
+            // Build payoff model
+            const payoffType = document.getElementById('nplayerPayoffType').value;
+            let payoffModel = { type: payoffType };
+
+            if (payoffType === 'public_goods') {
+                const benefit = parseFloat(document.getElementById('nplayerBenefit').value);
+                const cost = parseFloat(document.getElementById('nplayerCost').value);
+                const nonlinear = document.getElementById('nplayerNonlinear').value;
+
+                payoffModel.b = benefit;
+                payoffModel.c = cost;
+
+                if (nonlinear === 'power') {
+                    payoffModel.nonlinear = 'power';
+                    payoffModel.alpha = parseFloat(document.getElementById('nplayerAlpha').value);
+                } else {
+                    payoffModel.nonlinear = 'linear';
+                }
+            } else if (payoffType === 'pairwise_matrix') {
+                const aggregate = document.getElementById('nplayerPairwiseAggregate').value;
+                payoffModel.aggregate = aggregate;
+                const npMv = id => parseInt(document.getElementById(id).value);
+                payoffModel.payoff_matrix = {
+                    'CC': [npMv('np_cc_a'), npMv('np_cc_b')],
+                    'CD': [npMv('np_cd_a'), npMv('np_cd_b')],
+                    'DC': [npMv('np_dc_a'), npMv('np_dc_b')],
+                    'DD': [npMv('np_dd_a'), npMv('np_dd_b')]
+                };
+            } else if (payoffType === 'kcoop_tensor') {
+                try {
+                    payoffModel.u_C = JSON.parse(document.getElementById('nplayerKcoopUc').value);
+                    payoffModel.u_D = JSON.parse(document.getElementById('nplayerKcoopUd').value);
+                } catch (e) { alert('[ERROR] u_C and u_D must be valid JSON arrays'); return; }
+            }
+
+            // Show progress
+            document.getElementById('nplayerTournamentStatus').style.display = 'block';
+            document.getElementById('runNPlayerTournamentBtn').disabled = true;
+            
+            // Fake progress
+            let p = 0;
+            const iv = setInterval(() => {
+                p += 5;
+                if (p > 90) p = 90;
+                document.getElementById('nplayerProgressFill').style.width = p + '%';
+            }, 200);
+
+            try {
+                const payload = {
+                    name: name,
+                    rounds: rounds,
+                    group_size: groupSize,
+                    seed: seed,
+                    selected_ids: selectedIds,
+                    payoff_model: payoffModel,
+                    modes: modes,
+                    discount_factor: discountFactor,
+                    stochastic_prob: stochasticProb,
+                };
+
+                // If the global weight sliders exist, include them (used for the leaderboard ranking)
+                const winEl = document.getElementById('winWeight');
+                const coopEl = document.getElementById('coopWeight');
+                const pointsEl = document.getElementById('pointsWeight');
+                if (winEl && coopEl && pointsEl) {
+                    const weights = {
+                        win_rate: parseInt(winEl.value) / 100,
+                        cooperation: parseInt(coopEl.value) / 100,
+                        points: parseInt(pointsEl.value) / 100
+                    };
+                    if (Math.round((weights.win_rate + weights.cooperation + weights.points) * 100) !== 100) {
+                        alert('[ERROR] Weights must be 100%');
+                        clearInterval(iv);
+                        document.getElementById('nplayerTournamentStatus').style.display = 'none';
+                        document.getElementById('runNPlayerTournamentBtn').disabled = false;
+                        return;
+                    }
+                    payload.weights = weights;
+                }
+
+                const ui = { progressFillId: 'nplayerProgressFill', statusId: 'nplayerTournamentStatus', btnId: 'runNPlayerTournamentBtn', iv, kind: 'nplayer', resultsId: 'adminNplayerResults' };
+
+                const response = await fetch('/admin/run-nplayer-tournament', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await readJson(response);
+                if (!data.job_id) {
+                    finishTournamentUI(ui);
+                    alert('[ERROR] ' + (data.error || 'Failed to start tournament'));
+                    return;
+                }
+                await pollTournamentJob(data.job_id, ui);
+            } catch (e) {
+                clearInterval(iv);
+                document.getElementById('nplayerTournamentStatus').style.display = 'none';
+                document.getElementById('runNPlayerTournamentBtn').disabled = false;
+                alert('[ERROR] ' + e.message);
+            }
+        }
+    </script>
+</body>
+</html>

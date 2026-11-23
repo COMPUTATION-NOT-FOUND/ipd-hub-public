@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>FAQ - Prisoner's Dilemma</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% include '_doc_styles.html' %}
+</head>
+<body>
+    {% include 'navbar.html' %}
+    {% set s1 = sc.ROUND_SETTINGS[0] %}
+    <div class="doc-page">
+        <h1>FAQ</h1>
+        <p class="doc-sub">How to write a strategy, what it can see, and how the games are scored.
+        Dates and settings for each round are on <a href="/announcements">Announcements</a>.</p>
+        <p class="doc-toc"><a href="#start">Getting started</a> <a href="#strategy">Writing a strategy</a>
+            <a href="#meta">Using meta</a> <a href="#games">The three games</a> <a href="#ranking">Ranking</a>
+            <a href="#practice">Practising</a></p>
+
+        <!-- ================================================================== -->
+        <div class="card" id="start">
+            <h2><i class="fas fa-download"></i> Getting started</h2>
+            <details class="faq" open><summary>How do I get the app?</summary><div>
+                <ol>
+                    <li>Download the file for your computer from the <a href="{{ sc.APP_RELEASES_URL }}" target="_blank" rel="noopener">Releases page</a>.
+                        That is <code>ipd-app-windows.exe</code>, <code>ipd-app-macos</code> or <code>ipd-app-linux</code>.</li>
+                    <li>Double click it. Your browser opens at <code>http://127.0.0.1:5000</code>. Keep the black window open while you work. Close it to stop.</li>
+                    <li>Open the Settings tab, type the website address and access token the organizer gave you, and press Connect. You only do this once.</li>
+                </ol>
+                <p>Windows may say "Windows protected your PC". Click More info, then Run anyway. On a Mac, see the app's
+                <a href="{{ sc.APP_REPO_URL }}#readme" target="_blank" rel="noopener">README</a> for the one line you need the first time.</p>
+            </div></details>
+            <details class="faq"><summary>The app says it is too old. What do I do?</summary><div>
+                <p>The website only talks to the current version of the app, so everyone plays by the same rules.
+                Download the newest version from the <a href="{{ sc.APP_RELEASES_URL }}" target="_blank" rel="noopener">Releases page</a>
+                and use it instead of the old one. Your connection and saved strategies carry over. The Settings tab shows which version you have.</p>
+            </div></details>
+            <details class="faq"><summary>How do I submit my strategy?</summary><div>
+                <ol>
+                    <li>In the app, open the Hub tab and paste your strategy under "Submit your strategy to the website".</li>
+                    <li>Press the button. The app checks your code and plays a short test match first, and tells you about any problem.</li>
+                    <li>This website opens with your strategy filled in. Log in and press Submit.</li>
+                </ol>
+                <p>You can update it any time. The one you have submitted when a round ends is the one that counts.</p>
+            </div></details>
+        </div>
+
+        <!-- ================================================================== -->
+        <div class="card" id="strategy">
+            <h2><i class="fas fa-code"></i> Writing a strategy</h2>
+            <details class="faq" open><summary>What does a strategy look like?</summary><div>
+                <p>A strategy is one Python function. Every round it looks at what happened so far and returns
+                <code>'C'</code> to cooperate or <code>'D'</code> to defect. This one is Tit for Tat. It starts nice,
+                then copies whatever the other player did last.</p>
+                <pre><code>{{ sc.EXAMPLES['tit_for_tat'] }}</code></pre>
+                <p>You submit one strategy and it plays all three games.</p>
+            </div></details>
+            <details class="faq"><summary>What are the four inputs?</summary><div>
+                <div class="doc-scroll"><table class="doc-table">
+                    <tr><th>Input</th><th>What it holds</th></tr>
+                    <tr><td><code>last_moves</code></td><td>Each opponent's move from the last round, such as <code>['C']</code>. Empty in the first round.</td></tr>
+                    <tr><td><code>my_history</code></td><td>Every move you have made so far, oldest first.</td></tr>
+                    <tr><td><code>opponents_histories</code></td><td>One list of moves for each opponent. In 1v1 that is <code>[their_moves]</code>.</td></tr>
+                    <tr><td><code>meta</code></td><td>Extra information about the game. See <a href="#meta">Using meta</a>.</td></tr>
+                </table></div>
+            </div></details>
+            <details class="faq"><summary>What is not allowed?</summary><div>
+                <ul>
+                    <li>Always return exactly <code>'C'</code> or <code>'D'</code>. Not <code>'c'</code>, not <code>1</code>, not <code>None</code>.</li>
+                    <li>Files, the network, <code>exec</code>, <code>eval</code> and <code>open</code> are blocked.</li>
+                    <li>Each move has a time budget. An endless loop is stopped.</li>
+                    <li>The name you type is only a label. It must be unique, and it does not need to match your function name.</li>
+                </ul>
+            </div></details>
+            <details class="faq"><summary>What happens if my strategy crashes?</summary><div>
+                <p>It is <strong>disqualified</strong> for that run. It is removed from the ranking, and every match it
+                played is thrown out, so nobody gains or loses points from having met it. The results show a
+                Disqualified box with the reason, for example "returned 1; a strategy must return exactly 'C' or 'D'".</p>
+                <p>The same happens if it loops forever or returns anything other than <code>'C'</code> or <code>'D'</code>.
+                Test it in the app before you submit.</p>
+            </div></details>
+            <details class="faq"><summary>What are the common mistakes?</summary><div>
+                <ul>
+                    <li>A branch of your code that never returns. The function then returns <code>None</code> and is disqualified.</li>
+                    <li>Reading <code>last_moves[0]</code> in the first round, when the list is still empty. Check <code>if not last_moves:</code> first.</li>
+                    <li>Using <code>random.random()</code>. Use <code>meta['rng']</code> so runs with a seed can be repeated.</li>
+                    <li>Typing this round's points into your code. They change every round. Read them from <code>meta</code> instead.</li>
+                </ul>
+            </div></details>
+        </div>
+
+        <!-- ================================================================== -->
+        <div class="card" id="meta">
+            <h2><i class="fas fa-circle-info"></i> Using meta</h2>
+            <details class="faq" open><summary>What is in meta?</summary><div>
+                <div class="doc-scroll"><table class="doc-table">
+                    <tr><th>Key</th><th>What it holds</th></tr>
+                    <tr><td><code>meta['round']</code></td><td>The round number, starting at 0.</td></tr>
+                    <tr><td><code>meta['rng']</code></td><td>A random number generator. Use it instead of <code>import random</code>.</td></tr>
+                    <tr><td><code>meta['n_players']</code></td><td>Players in the game, counting you. 2 in 1v1, your group size in N-Player, the number of cores in the OS Simulation.</td></tr>
+                    <tr><td><code>meta['player_index']</code></td><td>Your seat, starting at 0. You will rarely need it.</td></tr>
+                    <tr><td><code>meta['tournament_info']</code></td><td>The settings of the game you are in. See below.</td></tr>
+                </table></div>
+                <pre><code>{{ sc.EXAMPLES['slow_start'] }}</code></pre>
+                <pre><code>{{ sc.EXAMPLES['generous_tit_for_tat'] }}</code></pre>
+                <pre><code>{{ sc.EXAMPLES['careful_in_crowds'] }}</code></pre>
+            </div></details>
+
+            <details class="faq" open><summary>What is in meta['tournament_info']?</summary><div>
+                <p>It depends on the game. <code>format</code> tells you which one you are in.</p>
+                <div class="doc-scroll"><table class="doc-table">
+                    <tr><th>Key</th><th>1v1</th><th>N-Player</th><th>OS Simulation</th></tr>
+                    <tr><td><code>format</code></td><td><code>'2-player'</code></td><td><code>'n_player'</code></td><td><code>'os_simulation'</code></td></tr>
+                    <tr><td><code>n_players</code></td><td>2</td><td>players in your group</td><td>number of cores</td></tr>
+                    <tr><td><code>payoff_matrix</code></td><td>the points table, see below</td><td>not there</td><td>not there</td></tr>
+                    <tr><td><code>payoff_model</code></td><td><code>'standard'</code></td><td>how the group is paid, see below</td><td>not there</td></tr>
+                    <tr><td><code>mode</code></td><td>this match's mode</td><td>this match's mode</td><td>not there</td></tr>
+                    <tr><td><code>modes</code></td><td colspan="2">every mode played this run, such as <code>['standard', 'discounted', 'stochastic', 'random']</code></td><td>not there</td></tr>
+                    <tr><td><code>rounds</code></td><td colspan="2">the set match length (stochastic and random matches can end at a different round)</td><td>not there</td></tr>
+                    <tr><td><code>ranking</code></td><td colspan="2">how this run is ranked, see <a href="#ranking">Ranking</a></td><td>not there</td></tr>
+                    <tr><td><code>group_index</code></td><td>not there</td><td>which group you are in, from 0</td><td>not there</td></tr>
+                    <tr><td><code>scheduler</code></td><td>not there</td><td>not there</td><td>the scheduler, such as <code>'round_robin'</code> or <code>'priority'</code></td></tr>
+                    <tr><td><code>weights</code></td><td colspan="2">the weighted score weights for this run, such as <code>{'points': 1.0, 'cooperation': 0.0, 'win_rate': 0.0}</code> (all points by default)</td><td>not there</td></tr>
+                </table></div>
+                <p>Use <code>.get()</code> for keys that are not in every game, so one strategy works everywhere.</p>
+                <pre><code>{{ sc.EXAMPLES['adapts_to_the_game'] }}</code></pre>
+                <p>Each player gets its own copy of <code>tournament_info</code>, so changing it only affects you.</p>
+            </div></details>
+
+            <details class="faq" open id="matrix"><summary>How is the payoff matrix laid out?</summary><div>
+                <p>In 1v1, <code>meta['tournament_info']['payoff_matrix']</code> is a dictionary with four keys. This is {{ s1.name }}:</p>
+                <pre><code>{'CC': {{ s1.payoff_matrix.CC }}, 'CD': {{ s1.payoff_matrix.CD }}, 'DC': {{ s1.payoff_matrix.DC }}, 'DD': {{ s1.payoff_matrix.DD }}}</code></pre>
+                <ul>
+                    <li>Each key is two moves. The <strong>first letter is your move</strong> and the <strong>second letter is the other player's move</strong>.</li>
+                    <li>Each value is a pair of points, <strong>[your points, their points]</strong>.</li>
+                </ul>
+                <div class="doc-scroll"><table class="doc-table">
+                    <tr><th>Key</th><th>Means</th><th>Value in {{ s1.name }}</th><th>So</th></tr>
+                    <tr><td><code>'CC'</code></td><td>you cooperate, they cooperate</td><td><code>{{ s1.payoff_matrix.CC }}</code></td><td>you both get {{ s1.payoff_matrix.CC[0] }}</td></tr>
+                    <tr><td><code>'CD'</code></td><td>you cooperate, they defect</td><td><code>{{ s1.payoff_matrix.CD }}</code></td><td>you get {{ s1.payoff_matrix.CD[0] }}, they get {{ s1.payoff_matrix.CD[1] }}</td></tr>
+                    <tr><td><code>'DC'</code></td><td>you defect, they cooperate</td><td><code>{{ s1.payoff_matrix.DC }}</code></td><td>you get {{ s1.payoff_matrix.DC[0] }}, they get {{ s1.payoff_matrix.DC[1] }}</td></tr>
+                    <tr><td><code>'DD'</code></td><td>you both defect</td><td><code>{{ s1.payoff_matrix.DD }}</code></td><td>you both get {{ s1.payoff_matrix.DD[0] }}</td></tr>
+                </table></div>
+                <p>So your points for one round are <code>table[my_move + their_move][0]</code>, and theirs are
+                <code>table[my_move + their_move][1]</code>. For example, in {{ s1.name }} if you play <code>'D'</code> and they play
+                <code>'C'</code>, <code>table['DC']</code> is <code>{{ s1.payoff_matrix.DC }}</code>, so you get {{ s1.payoff_matrix.DC[0] }} and they get {{ s1.payoff_matrix.DC[1] }}.</p>
+                <p class="doc-note">Strictly, the table is written from the first player's seat. It reads the same from
+                both seats because every table in this tournament is symmetric (the value for <code>'CD'</code> is the
+                value for <code>'DC'</code> the other way round). That is why <code>[my_move + their_move][0]</code> is
+                always your score, whichever seat you sit in.</p>
+                <p>The table changes every round, and later rounds are announced when they open, so read it
+                instead of typing numbers in:</p>
+                <pre><code>{{ sc.EXAMPLES['reads_the_table'] }}</code></pre>
+                <p>The full tables for every round are on <a href="/announcements#settings">Announcements</a>.</p>
+            </div></details>
+
+            <details class="faq"><summary>How do I read the N-Player jar settings?</summary><div>
+                <p>In N-Player, <code>meta['tournament_info']['payoff_model']</code> describes how the group is paid. For Public Goods it looks like this ({{ s1.name }}):</p>
+                <pre><code>{'type': 'PublicGoodsPayoff', 'name': 'public_goods', 'b': {{ s1.nplayer.b }}, 'c': {{ s1.nplayer.c }}, 'nonlinear': {'type': 'linear'}}</code></pre>
+                <p><code>b</code> is what each coin in the jar pays every player, and <code>c</code> is the coin you put in when you cooperate.
+                <code>last_moves</code> has one move for each other player in your group.</p>
+                <pre><code>{{ sc.EXAMPLES['reads_the_jar'] }}</code></pre>
+            </div></details>
+        </div>
+
+        <!-- ================================================================== -->
+        <div class="card" id="games">
+            <h2><i class="fas fa-gamepad"></i> The three games</h2>
+            <details class="faq" open><summary>What is the Prisoner's Dilemma?</summary><div>
+                <p>Two players each pick one move at the same time, cooperate or defect. Defecting always earns you a
+                little more in that one round. But if both players defect, both do worse than if they had both
+                cooperated. When the game is played over and over, the real question is how to get the other player
+                to keep cooperating without being taken advantage of.</p>
+            </div></details>
+            <details class="faq"><summary>1v1</summary><div>
+                <p>Your strategy plays one other strategy for many rounds, then the next one, until it has played
+                everyone. Each round both of you score from the points table. <strong>Highest total points wins.</strong></p>
+                <p>It runs in four modes. Standard has a fixed length. Discounted makes later rounds count less.
+                Stochastic and random mean you never know when the match will end. <code>meta['tournament_info']['mode']</code> tells you which one you are in.</p>
+            </div></details>
+            <details class="faq"><summary>N-Player</summary><div>
+                <p>Your strategy is put in a group with other players' strategies. Each round every player either
+                puts 1 coin in a shared jar (cooperate) or keeps it (defect). Every coin in the jar pays the benefit
+                amount to every player in the group, even the players who kept their coin. <strong>Highest total points wins.</strong></p>
+                <p>Here is {{ s1.name }}, with benefit {{ s1.nplayer.b }} and groups of {{ s1.nplayer.group_size }}.</p>
+                {% set b = s1.nplayer.b %}{% set n = s1.nplayer.group_size %}
+                <div class="doc-scroll"><table class="doc-table">
+                    <tr><th>What happens</th><th>Coins in the jar</th><th>Jar pays each player</th><th>Score of a player who put in</th><th>Score of a player who kept their coin</th></tr>
+                    <tr><td>All {{ n }} put in</td><td>{{ n }}</td><td>{{ n }} x {{ b }} = {{ '%g' % (n*b) }}</td><td>{{ '%g' % (n*b) }} minus 1 = {{ '%g' % (n*b-1) }}</td><td>nobody</td></tr>
+                    <tr><td>You keep yours, the other {{ n-1 }} put in</td><td>{{ n-1 }}</td><td>{{ n-1 }} x {{ b }} = {{ '%g' % ((n-1)*b) }}</td><td>{{ '%g' % ((n-1)*b) }} minus 1 = {{ '%g' % ((n-1)*b-1) }}</td><td>{{ '%g' % ((n-1)*b) }} (you)</td></tr>
+                    <tr><td>Nobody puts in</td><td>0</td><td>0</td><td>nobody</td><td>0</td></tr>
+                </table></div>
+                <p>So keeping your coin always scores you {{ '%g' % (1-b) }} more than putting it in. But if everyone keeps
+                their coin, everyone scores 0 instead of {{ '%g' % (n*b-1) }}. A lower benefit means the jar pays back less,
+                which makes putting in harder to justify. Later rounds can change the benefit and the group size,
+                so read them from <code>meta</code>.</p>
+            </div></details>
+            <details class="faq"><summary>OS Simulation</summary><div>
+                <p>Your strategy runs inside every CPU core of a simulated computer. Each time a core picks up a task,
+                it asks your strategy what to do. <code>'C'</code> means be nice and give the CPU back early.
+                <code>'D'</code> means grab the CPU and hold on to it.</p>
+                <p>Here <code>last_moves</code> is <code>['D']</code> when the computer is busy and <code>['C']</code> when it is calm.</p>
+                <p><strong>Lowest average response time wins</strong>, meaning tasks wait the least before they first run.
+                In homogeneous rounds every core runs your strategy, so the result belongs to you alone. Each strategy is run 10 times on the
+                same seeds as everyone else and averaged. The plus or minus range next to each number shows how sure the
+                result is. If two ranges overlap, neither strategy is clearly better.</p>
+            </div></details>
+            <details class="faq"><summary>Where have I already played this game?</summary><div>
+                <ul>
+                    <li><strong>Roommates and the dishes</strong> (like 1v1). Leave your plate and you save five minutes. Leave it every day and so does your roommate.</li>
+                    <li><strong>The group project</strong> (like N-Player). Everyone gets a better grade if everyone works, and everyone is tempted to let the others carry it.</li>
+                    <li><strong>Shared WiFi at midnight</strong> (like the OS Simulation). If everyone downloads at full speed, everyone gets a spinning wheel. If people take turns, it stays fast.</li>
+                </ul>
+            </div></details>
+            <details class="faq"><summary>What tends to win in the long run?</summary><div>
+                <p>In 1980 Robert Axelrod ran computer tournaments much like ours. The winner was Tit for Tat, a strategy
+                only four lines long. The strategies that did well shared four habits.</p>
+                <ul>
+                    <li><strong>Be nice.</strong> Never be the first one to defect.</li>
+                    <li><strong>Hit back.</strong> Do not let anyone take advantage of you for free.</li>
+                    <li><strong>Forgive.</strong> Once they cooperate again, go back to cooperating.</li>
+                    <li><strong>Be clear.</strong> Simple strategies are easy for others to understand and trust.</li>
+                </ul>
+                <p>Will these habits still win when the points change in later rounds? That is for your strategy to find out.</p>
+            </div></details>
+        </div>
+
+        <!-- ================================================================== -->
+        <div class="card" id="ranking">
+            <h2><i class="fas fa-trophy"></i> Ranking</h2>
+            <details class="faq" open><summary>How is the ranking decided?</summary><div>
+                <p>Each game has a score that decides the order. By default:</p>
+                <ul>
+                    <li>1v1 and N-Player: highest total points first. The weights are all points, so points are the only thing that counts.</li>
+                    <li>OS Simulation: lowest average response time first.</li>
+                </ul>
+                <p>A later round may use a weighted score instead, which mixes points, cooperation and win rate.
+                The weights for each round are on <a href="/announcements#settings">Announcements</a> once it opens,
+                and each results table says what it is ranked by.</p>
+            </div></details>
+            <details class="faq" open><summary>What happens with a tie?</summary><div>
+                <p>Ties are split in this order by default:</p>
+                <ul>
+                    <li>1v1 and N-Player: higher cooperation %, then higher win rate, then whoever submitted first.</li>
+                    <li>OS Simulation: lower average waiting time, then higher throughput, then whoever submitted first.</li>
+                </ul>
+                <p>"Submitted first" means the time of your latest submission, so updating your strategy moves you later
+                in this tie-break. If everything is still equal, the earlier entry stays ahead.</p>
+            </div></details>
+            <details class="faq"><summary>What is the weighted score?</summary><div>
+                <p>Three parts, each a fraction from 0 to 1, are mixed by the round's weights and scaled to 100:</p>
+                <ul>
+                    <li><strong>Points</strong>: your average points per round, as a share of the best possible.</li>
+                    <li><strong>Cooperation</strong>: how often you cooperated, with each game mode counted equally.</li>
+                    <li><strong>Win rate</strong>: wins divided by games played.</li>
+                </ul>
+                <p>Score = (points x W<sub>points</sub> + cooperation x W<sub>cooperation</sub> + win rate x W<sub>win rate</sub>) x 100.
+                With the default weights (points 100%) only points count.</p>
+            </div></details>
+            <details class="faq"><summary>Can my strategy see how it is ranked?</summary><div>
+                <p>Yes. In 1v1 and N-Player, <code>meta['tournament_info']['ranking']</code> holds the ranking used for the run.
+                This is {{ s1.name }}:</p>
+                <pre><code>{'metric': 'total_points', 'direction': 'desc',
+ 'tiebreak': ['cooperation_percentage', 'win_rate', 'earliest_submission'],
+ 'shared_rank': False,
+ 'weights': {'points': 1.0, 'cooperation': 0.0, 'win_rate': 0.0}}</code></pre>
+                <p><code>metric</code> is one of <code>'total_points'</code>, <code>'weighted_score'</code>, <code>'wins'</code>,
+                <code>'win_rate'</code>, <code>'losses'</code>, <code>'cooperation_percentage'</code> or <code>'points_percentage'</code>.
+                <code>direction</code> is <code>'desc'</code> (highest first) or <code>'asc'</code> (lowest first).
+                <code>meta['tournament_info']['weights']</code> holds the same weights.</p>
+                <pre><code>{{ sc.EXAMPLES['knows_the_ranking'] }}</code></pre>
+            </div></details>
+        </div>
+
+        <!-- ================================================================== -->
+        <div class="card" id="practice">
+            <h2><i class="fas fa-dumbbell"></i> Practising</h2>
+            <details class="faq"><summary>How do I practise against other players?</summary><div>
+                <ul>
+                    <li>Press Refresh Gallery to fetch the other players' strategies, the bots and the practice strategies. Tick the ones you want to face.</li>
+                    <li>Press Save locally to keep a strategy on your computer.</li>
+                    <li>Use the same settings as the round you are preparing for. They are on <a href="/announcements#settings">Announcements</a>.</li>
+                    <li>Tick Run in sandbox mode to test strategies you did not write in a separate process first.</li>
+                </ul>
+            </div></details>
+            <details class="faq"><summary>Can I see other players' code?</summary><div>
+                <p>No. You can play against another player's strategy, but its code stays hidden, both in the app and on this
+                website. Bots and practice strategies show their code, because they are there to learn from.</p>
+            </div></details>
+        </div>
+    </div>
+</body>
+</html>

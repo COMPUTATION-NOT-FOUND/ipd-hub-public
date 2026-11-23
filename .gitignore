@@ -1,0 +1,25 @@
+__pycache__/
+*.py[cod]
+.env
+.env.local
+.env.*.local
+*.db
+.venv
+venv/
+ENV/
+.DS_Store
+
+# Logs
+logs/
+
+# Secrets & credentials (the service-account key lives only in .env)
+*-key.json
+*-credentials.json
+firebase-service-account-key.json
+*.pem
+*.key
+.idea/
+.pytest_cache/
+
+# Your own schedule and round settings (start from tournament.example.json)
+tournament.json

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Dashboard - Prisoner's Dilemma Tournament</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+    .main-content { 
+        max-width: 1200px; 
+        margin: 20px auto; 
+        padding: 15px; 
+    }
+    
+    .dashboard-container {
+        max-width: 900px;
+        margin: 0 auto;
+        background: var(--bg-card);
+        padding: 30px;
+        border-radius: var(--radius-md);
+                border: 1px solid var(--border-color);
+    }
+    
+    .welcome-message {
+        text-align: center;
+        color: var(--text-primary);
+        margin-bottom: 30px;
+    }
+    
+    .user-info {
+        background: var(--bg-hover);
+        padding: 20px;
+        border-radius: var(--radius-md);
+        margin-bottom: 30px;
+        border: 1px solid var(--border-color);
+    }
+    
+    .user-info h3 {
+        color: var(--text-primary) !important;
+        margin-top: 0;
+    }
+    
+    .user-info p {
+        color: var(--text-secondary);
+        margin: 10px 0;
+    }
+    
+    .user-info strong {
+        color: var(--text-primary);
+    }
+    
+    .action-buttons {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 15px;
+        margin: 20px 0;
+    }
+    
+    .btn {
+        padding: 12px 20px;
+        border: none;
+        border-radius: var(--radius-sm);
+        cursor: pointer;
+        text-decoration: none;
+        text-align: center;
+        font-size: 16px;
+        transition: all 0.3s;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        font-weight: 600;
+                    }
+    
+    .btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px var(--shadow-float);
+    }
+    
+    .btn-success { 
+        background: var(--success-color); 
+        color: var(--color-paper); 
+    }
+    
+    .btn-success:hover { 
+        background: var(--success-hover); 
+    }
+    
+    .btn-secondary { 
+        background: var(--primary-color); 
+        color: var(--color-paper); 
+    }
+    
+    .btn-secondary:hover { 
+        background: var(--primary-hover); 
+    }
+    
+    .btn-danger { 
+        background: var(--danger-color); 
+        color: var(--color-paper); 
+    }
+    
+    .btn-danger:hover { 
+        background: var(--danger-hover); 
+    }
+    
+    .role-badge {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 12px;
+        font-size: 12px;
+        font-weight: bold;
+    }
+    
+    .role-admin { 
+        background: color-mix(in srgb, var(--color-warning) 20%, transparent); 
+        color: var(--warning-color); 
+        border: 1px solid var(--warning-color);
+    }
+    
+    .role-user { 
+        background: color-mix(in srgb, var(--color-success) 20%, transparent); 
+        color: var(--success-color);
+        border: 1px solid var(--success-color);
+    }
+    
+    .admin-notice {
+        background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+        border: 1px solid var(--warning-color);
+        padding: 15px;
+        border-radius: var(--radius-md);
+        margin-top: 20px;
+    }
+    
+    .admin-notice h4 {
+        color: var(--warning-color) !important;
+        margin-top: 0;
+    }
+    
+    .admin-notice p {
+        color: var(--text-secondary);
+        margin-bottom: 0;
+    }
+    
+    @media (max-width: 768px) {
+        .main-content {
+            margin: 15px 10px;
+            padding: 10px;
+        }
+        
+        .dashboard-container {
+            padding: 20px 15px;
+        }
+        
+        .action-buttons {
+            grid-template-columns: 1fr;
+        }
+    }
+    </style>
+</head>
+<body>
+    {% include 'navbar.html' %}
+    <div class="main-content">
+        <div class="dashboard-container">
+            <div class="welcome-message">
+                <h1><i class="fas fa-bullseye"></i> Welcome to Your Dashboard</h1>
+            </div>
+            
+            <div class="user-info">
+                <h3><i class="fas fa-user"></i> User Information</h3>
+                <p><strong>Email:</strong> {{ user.email }}</p>
+                {% if user.display_name %}
+                <p><strong>Name:</strong> {{ user.display_name }}</p>
+                {% endif %}
+                <p><strong>Role:</strong> 
+                    <span class="role-badge {% if user.role == 'admin' %}role-admin{% else %}role-user{% endif %}">
+                        {{ user.role.title() }}
+                    </span>
+                </p>
+                <p><strong>User ID:</strong> <code>{{ user.uid }}</code></p>
+            </div>
+
+            <div class="action-buttons">
+                <a href="/" class="btn btn-success"><i class="fas fa-gamepad"></i> Play Tournament</a>
+                <a href="/tournament" class="btn btn-secondary"><i class="fas fa-trophy"></i> Official Tournament</a>
+                {% if user.role == 'admin' %}
+                <a href="/admin" class="btn btn-secondary"><i class="fas fa-cog"></i> Admin Panel</a>
+                {% endif %}
+                <a href="/logout" class="btn btn-danger"><i class="fas fa-sign-out-alt"></i> Logout</a>
+            </div>
+
+            {% if user.role == 'admin' %}
+            <div class="admin-notice">
+                <h4><i class="fas fa-wrench"></i> Admin Quick Actions</h4>
+                <p>As an admin, you can manage users, view all tournament results, and configure system settings.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</body>
+</html>

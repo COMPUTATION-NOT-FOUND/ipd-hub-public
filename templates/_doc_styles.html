@@ -1,0 +1,94 @@
+{# Shared look for the Announcements and FAQ pages. #}
+<style>
+    body { background-color: var(--bg-dark); color: var(--text-primary); }
+    .doc-page { max-width: 980px; margin: 0 auto; padding: 8px 16px 40px; }
+    .doc-page .card { padding: 20px 24px; margin-bottom: 20px; }
+    .doc-page h1 { margin: 6px 0 4px; }
+    .doc-page h2 { margin: 0 0 12px; font-size: 1.3em; }
+    .doc-page h3 { margin: 18px 0 8px; font-size: 1.05em; }
+    .doc-page p, .doc-page li { line-height: 1.6; }
+    .doc-sub { color: var(--text-secondary); margin: 0 0 18px; }
+    .doc-table { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-size: 0.95em; }
+    .doc-table th, .doc-table td { border: 1px solid var(--border-color); padding: 8px 10px; text-align: left; vertical-align: top; }
+    .doc-table th { background: color-mix(in srgb, var(--color-ink) 6%, transparent); }
+    .doc-scroll { overflow-x: auto; }
+    .doc-page pre { background: color-mix(in srgb, var(--color-ink) 6%, transparent); border: 1px solid var(--border-color);
+                    border-radius: var(--radius-sm); padding: 12px 14px; overflow-x: auto; font-size: 0.88em; line-height: 1.45; }
+    .doc-page code { font-family: var(--font-mono, monospace); font-variant-ligatures: none; }
+    .doc-page :not(pre) > code { background: color-mix(in srgb, var(--color-ink) 7%, transparent); padding: 1px 5px; border-radius: 4px; }
+    .doc-badge { display: inline-block; padding: 2px 9px; border-radius: 12px; font-size: 0.8em; font-weight: 600;
+                 background: var(--primary-color); color: var(--color-paper); }
+    .doc-badge.muted { background: var(--bg-hover); color: var(--text-secondary); }
+    .doc-now { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+    .doc-note { border-left: 3px solid var(--info-color); background: color-mix(in srgb, var(--color-ink) 4%, transparent);
+                padding: 10px 14px; border-radius: var(--radius-sm); margin: 10px 0; }
+    .doc-warn { border-left-color: var(--warning-color); }
+    .doc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+    .matrix td, .matrix th { text-align: center; }
+    .matrix .you { color: var(--primary-color); font-weight: 600; }
+    .matrix .them { color: var(--text-secondary); font-size: 0.9em; }
+    details.faq { border: 1px solid var(--border-color); border-radius: var(--radius-sm); margin: 8px 0; padding: 0 14px; }
+    details.faq > summary { cursor: pointer; padding: 12px 0; font-weight: 600; list-style: none; }
+    details.faq > summary::-webkit-details-marker { display: none; }
+    details.faq > summary::before { content: '\25B8'; margin-right: 10px; color: var(--info-color); display: inline-block; transition: transform .15s; }
+    details.faq[open] > summary::before { transform: rotate(90deg); }
+    details.faq[open] > summary { border-bottom: 1px solid var(--border-color); margin-bottom: 10px; }
+    details.faq > div { padding-bottom: 12px; }
+    .doc-toc a { margin-right: 14px; white-space: nowrap; }
+    .post { border-top: 1px solid var(--border-color); padding: 14px 0; }
+    .post:first-of-type { border-top: none; padding-top: 0; }
+    .post-body { white-space: pre-line; margin: 6px 0 0; }
+    .post-meta { color: var(--text-secondary); font-size: 0.85em; }
+    .post-tools button { padding: 3px 10px; font-size: 0.8em; margin-left: 6px; }
+    .doc-form input[type=text], .doc-form textarea { width: 100%; padding: 8px; margin: 4px 0 8px; box-sizing: border-box; }
+    .doc-form textarea { min-height: 110px; }
+    .doc-msg { margin-top: 8px; }
+    /* Game tabs on Announcements */
+    .game-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 2px solid var(--border-color); margin: 14px 0 18px; }
+    .game-tab { background: none; border: none; padding: 10px 16px; cursor: pointer; font-weight: 600;
+                color: var(--text-secondary); border-radius: 6px 6px 0 0; font-size: 0.95em; }
+    .game-tab.is-active { color: var(--primary-color); background: var(--bg-hover); border-bottom: 2px solid var(--primary-color); margin-bottom: -2px; }
+    .game-pane { display: none; }
+    .game-pane.is-active { display: block; }
+    .game-split { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+    @media (max-width: 760px) { .game-split { grid-template-columns: minmax(0, 1fr); } }
+    .game-fig { margin: 0; text-align: center; }
+    .game-fig figcaption { color: var(--text-secondary); font-size: 0.85em; margin-top: 4px; }
+    .win-line { font-weight: 600; color: var(--primary-color); }
+    .cell-good { background: color-mix(in srgb, var(--success-color) 14%, transparent); }
+    .cell-mid { background: color-mix(in srgb, var(--warning-color) 12%, transparent); }
+    .cell-bad { background: color-mix(in srgb, var(--danger-color) 12%, transparent); }
+    .icon-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 10px 0 18px; }
+    .icon-grid.four { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+    .icon-card { border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 14px; }
+    .icon-card.centered { text-align: center; }
+    .icon-card p { margin: 6px 0 8px; font-size: 0.92em; }
+    .icon-big { font-size: 1.6em; color: var(--primary-color); --fa-display: block; display: block; margin-bottom: 8px; }
+    .icon-card.centered .icon-big { text-align: center; }
+    .icon-card strong { display: block; }
+    /* Diagrams, drawn in theme colours so they follow light and dark mode */
+    .game-svg { width: 100%; max-width: 340px; height: auto; }
+    .game-svg text { text-anchor: middle; font-family: inherit; fill: var(--text-primary); }
+    .game-svg .svg-label-light { fill: var(--color-paper); font-weight: 700; font-size: 15px; }
+    .game-svg .svg-label-light.small { font-size: 11px; }
+    .game-svg .svg-small { font-size: 13px; font-weight: 700; }
+    .game-svg .svg-tiny { font-size: 10px; fill: var(--text-secondary); }
+    .game-svg .svg-start { text-anchor: start; }
+    .game-svg .svg-tiny.light { fill: var(--color-paper); opacity: 0.85; }
+    .game-svg .svg-you { fill: var(--primary-color); }
+    .game-svg .svg-them { fill: var(--warning-color); }
+    .game-svg .svg-other { fill: var(--text-secondary); }
+    .game-svg .svg-line { stroke: var(--primary-color); stroke-width: 2.5; fill: none; }
+    .game-svg .svg-line.alt { stroke: var(--warning-color); }
+    .game-svg .svg-line.thin { stroke: var(--border-color); stroke-width: 2; }
+    .game-svg .svg-arrow { fill: var(--primary-color); }
+    .game-svg .svg-arrow.alt { fill: var(--warning-color); }
+    .game-svg .svg-chip-c { fill: color-mix(in srgb, var(--success-color) 30%, transparent); stroke: var(--success-color); }
+    .game-svg .svg-chip-d { fill: color-mix(in srgb, var(--danger-color) 25%, transparent); stroke: var(--danger-color); }
+    .game-svg .svg-jar { fill: color-mix(in srgb, var(--info-color) 15%, transparent); stroke: var(--info-color); stroke-width: 2; }
+    .game-svg .svg-coin { fill: var(--warning-color); stroke: color-mix(in srgb, var(--warning-color) 60%, black); }
+    .game-svg .svg-task { fill: var(--bg-hover); stroke: var(--text-secondary); }
+    .game-svg .svg-core { fill: var(--primary-color); }
+    .to-be-released { border: 1px dashed var(--border-color); border-radius: var(--radius-sm); padding: 26px 10px;
+                      text-align: center; color: var(--text-secondary); margin-top: 8px; font-weight: 600; }
+</style>

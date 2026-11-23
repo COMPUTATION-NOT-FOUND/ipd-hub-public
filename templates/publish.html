@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Publish Results - Prisoner's Dilemma</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="{{ url_for('static', filename='js/csp_delegation.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/ranking.js') }}"></script>
+    <style>
+        /* The global .card rule sets only colours/border (no padding/margin) — give the
+           cards breathing room and consistent spacing, and space the page off the navbar. */
+        .container { padding-top: 8px; padding-bottom: 28px; }
+        .card { padding: 20px 24px; margin-bottom: 20px; }
+        .card > h2:first-child, .card > h3:first-child { margin-top: 0; }
+        .card p { line-height: 1.5; }
+        .pub-table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+        .pub-table th, .pub-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border-color); }
+        .pub-msg { padding: 10px 12px; border-radius: var(--radius-sm); margin-top: 12px; display: none; }
+        .pub-msg.ok { background: color-mix(in srgb, var(--color-success) 15%, transparent); border: 1px solid var(--success-color); }
+        .pub-msg.err { background: color-mix(in srgb, var(--color-danger) 15%, transparent); border: 1px solid var(--danger-color); }
+        .bot-chip { display:inline-block; padding:3px 10px; margin:3px; border-radius:14px; background: var(--bg-hover); font-family: var(--font-mono); font-size:.85rem; }
+    </style>
+</head>
+<body>
+    {% include 'navbar.html' %}
+    <div class="container" style="max-width: 980px; margin: 0 auto; padding: 8px 16px 40px;">
+    {% if not draft %}
+        <div class="card">
+            <h2><i class="fas fa-triangle-exclamation"></i> Draft not found</h2>
+            <p>This publish link has no staged result (it may have expired, or the draft id is wrong).
+            Re-run and publish from the local app.</p>
+        </div>
+    {% else %}
+        <div class="card">
+            <h2 style="font-family: var(--font-mono);"><i class="fas fa-trophy"></i> Publish tournament results</h2>
+            {% set res = draft.result or draft %}
+            {% set kind = draft.kind or '1v1' %}
+            <p>Review the locally-run {{ {'1v1':'1v1 round-robin','nplayer':'N-Player','os':'OS Simulation'}.get(kind, kind) }}
+            result below, then publish it. Local-only players are registered as bots. You can post now or
+            schedule a reveal time.</p>
+            <div class="tournament-meta" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px;">
+                <div><strong>Name</strong><br>{{ draft.name }}</div>
+                <div><strong>Mode</strong><br>{{ kind }}</div>
+                <div><strong>Players</strong><br>{{ (draft.participants|length) if draft.participants else (res.leaderboard|length if res.leaderboard else '-') }}</div>
+                <div><strong>Rounds</strong><br>{{ res.rounds or '-' }}</div>
+            </div>
+            {% if source.source == 'snapshot' %}
+            <p style="margin-top:12px;"><i class="fas fa-camera"></i> Run on snapshot <strong>{{ source.label or source.snapshot_id }}</strong>
+            ({{ source.created_at }}): every strategy as it was at that moment.</p>
+            {% else %}
+            <p style="margin-top:12px; color: var(--warning-color);"><i class="fas fa-triangle-exclamation"></i> Run on the
+            <strong>live</strong> submissions, not a snapshot. If this is an official round, take a snapshot when the round
+            closes and run on that instead (app: Hub page, Gallery source).</p>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <h3><i class="fas fa-list-ol"></i> Ranking</h3>
+            <p>Choose what decides the order and how ties are broken. It starts from the itinerary
+            rule (or what was picked in the app). The order below updates when you press Apply, and
+            the result is published with this ranking.</p>
+            <div id="rankControls"></div>
+            <div id="dqBox"></div>
+            <div id="pubPreview"></div>
+        </div>
+
+        {% if draft.local_bots %}
+        <div class="card">
+            <h3><i class="fas fa-robot"></i> Local players to register as bots</h3>
+            <p>These were added on your machine and will be saved as bots for tracking:</p>
+            {% for b in draft.local_bots %}<span class="bot-chip">{{ b.name }}</span>{% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="card">
+            <h3><i class="fas fa-clock"></i> When to reveal</h3>
+            <label style="display:block; margin:6px 0;"><input type="radio" name="when" value="now" checked> Post now (visible immediately)</label>
+            <label style="display:block; margin:6px 0;"><input type="radio" name="when" value="schedule"> Schedule a reveal time:</label>
+            <input type="datetime-local" id="revealAt" style="margin-left:24px;">
+            <div style="margin-top:16px;">
+                <button id="publishBtn" class="btn-success"><i class="fas fa-cloud-arrow-up"></i> Publish to website</button>
+            </div>
+            <div id="pubMsg" class="pub-msg"></div>
+        </div>
+
+        <script nonce="{{ csp_nonce }}">
+            const DRAFT_ID = {{ draft_id | tojson }};
+            const KIND = {{ kind | tojson }};
+            const MODE = rankModeOf(KIND);
+            const PREVIEW = {{ preview | tojson }};
+            const DISQUALIFIED = {{ disqualified | tojson }};
+            let RANKING = normalizeRanking({{ ranking | tojson }}, MODE);
+
+            // Preview table: the ranking metric first, then the usual columns for this kind.
+            function renderPreview() {
+                const cat = RANK_METRICS[MODE];
+                const cols = MODE === 'os'
+                    ? ['avg_response', 'avg_waiting', 'throughput', 'coop_rate']
+                    : ['total_points', 'wins', 'losses', 'cooperation_percentage'];
+                if (!cols.includes(RANKING.metric)) cols.unshift(RANKING.metric);
+                const rows = rankEntries(PREVIEW.map(r => Object.assign({}, r)), RANKING, MODE);
+                const fmt = v => (typeof v === 'number') ? (Number.isInteger(v) ? String(v) : v.toFixed(2)) : '-';
+                let html = rankingLineHtml(RANKING, MODE, rankIsElimination(PREVIEW));
+                html += '<table class="pub-table"><tr><th>#</th><th>' + (MODE === 'os' ? 'Strategy / mixture' : 'Strategy') + '</th>'
+                    + cols.map(c => '<th>' + rankEsc(cat[c][0]) + '</th>').join('') + '</tr>';
+                rows.forEach(r => {
+                    html += '<tr><td>' + rankEsc(r.rank_label) + '</td><td>' + rankEsc(r.name) + '</td>'
+                        + cols.map(c => '<td>' + fmt(r[c]) + '</td>').join('') + '</tr>';
+                });
+                html += '</table>';
+                if (!rows.length) html += '<p>No ranked entries in this result.</p>';
+                document.getElementById('pubPreview').innerHTML = html;
+                document.getElementById('rankControls').innerHTML =
+                    rankingControlsHtml(MODE, RANKING, 'rkPub', 'applyPublishRanking');
+            }
+            function applyPublishRanking(arg) {
+                RANKING = arg === 'reset' ? normalizeRanking(null, MODE) : readRankingControls('rkPub', MODE);
+                renderPreview();
+            }
+            document.getElementById('dqBox').innerHTML = disqualifiedHtml(DISQUALIFIED);
+            renderPreview();
+            function showMsg(t, ok){ const e=document.getElementById('pubMsg'); e.textContent=t; e.className='pub-msg '+(ok?'ok':'err'); e.style.display='block'; }
+            document.getElementById('publishBtn').addEventListener('click', async () => {
+                const btn = document.getElementById('publishBtn'); btn.disabled = true;
+                const when = document.querySelector('input[name="when"]:checked').value;
+                let reveal_at = '';
+                if (when === 'schedule') {
+                    const v = document.getElementById('revealAt').value;
+                    if (!v) { showMsg('Pick a reveal date/time, or choose Post now.', false); btn.disabled=false; return; }
+                    reveal_at = new Date(v).toISOString();
+                }
+                try {
+                    const resp = await fetch('/admin/publish', {
+                        method: 'POST', headers: {'Content-Type':'application/json'},
+                        body: JSON.stringify({ draft_id: DRAFT_ID, reveal_at, ranking: RANKING })
+                    });
+                    const data = await resp.json();
+                    if (!resp.ok) { throw new Error(data.error || 'Publish failed'); }
+                    showMsg(data.scheduled ? 'Scheduled — it will reveal at the chosen time.'
+                                           : 'Published — now live on the results page.', true);
+                } catch (e) { showMsg(e.message, false); btn.disabled = false; }
+            });
+        </script>
+    {% endif %}
+    </div>
+</body>
+</html>

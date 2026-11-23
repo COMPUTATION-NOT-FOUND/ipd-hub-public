@@ -1,0 +1,301 @@
+{
+  "utc_offset_hours": 0,
+  "schedule": [
+    {
+      "key": "round1",
+      "name": "Round 1",
+      "start": "2030-01-07",
+      "end": "2030-01-11",
+      "level": "Easy settings",
+      "what": "Submit or improve your strategy."
+    },
+    {
+      "key": "round2",
+      "name": "Round 2",
+      "start": "2030-01-14",
+      "end": "2030-01-18",
+      "level": "Medium settings",
+      "what": "Submit or improve your strategy."
+    },
+    {
+      "key": "final",
+      "name": "Final",
+      "start": "2030-01-21",
+      "end": "2030-01-25",
+      "level": "Hard settings",
+      "what": "Submit or improve your strategy."
+    }
+  ],
+  "good_to_know": [
+    "The strategy you have submitted when a round ends is the one that counts. You can update it any time before then.",
+    "Submissions may close for a short while when a round is being judged. This page will say so.",
+    "Results appear on the Results page.",
+    "Test your strategy in the app before you submit. If it crashes, loops forever or returns anything other than 'C' or 'D', it is disqualified: removed from the ranking, and its matches do not count for anyone."
+  ],
+  "rounds": [
+    {
+      "key": "round1",
+      "name": "Round 1",
+      "released": true,
+      "ranking": {
+        "1v1": {
+          "metric": "total_points",
+          "direction": "desc",
+          "tiebreak": [
+            "cooperation_percentage",
+            "win_rate",
+            "earliest_submission"
+          ],
+          "shared_rank": false,
+          "weights": {
+            "points": 1.0,
+            "cooperation": 0.0,
+            "win_rate": 0.0
+          }
+        },
+        "nplayer": {
+          "metric": "total_points",
+          "direction": "desc",
+          "tiebreak": [
+            "cooperation_percentage",
+            "win_rate",
+            "earliest_submission"
+          ],
+          "shared_rank": false,
+          "weights": {
+            "points": 1.0,
+            "cooperation": 0.0,
+            "win_rate": 0.0
+          }
+        },
+        "os": {
+          "metric": "avg_response",
+          "direction": "asc",
+          "tiebreak": [
+            "avg_waiting",
+            "throughput",
+            "earliest_submission"
+          ],
+          "shared_rank": false
+        }
+      },
+      "match": {
+        "1v1": {
+          "discount_factor": 0.95,
+          "stochastic_prob": 0.995
+        },
+        "nplayer": {
+          "discount_factor": 0.95,
+          "stochastic_prob": 0.995
+        }
+      },
+      "payoff_matrix": {
+        "CC": [
+          3,
+          3
+        ],
+        "CD": [
+          0,
+          5
+        ],
+        "DC": [
+          5,
+          0
+        ],
+        "DD": [
+          1,
+          1
+        ]
+      },
+      "change": "The classic table",
+      "nplayer": {
+        "b": 0.4,
+        "c": 1,
+        "group_size": 5
+      },
+      "os": {
+        "scheduler": "Round Robin",
+        "scheduler_key": "round_robin",
+        "cores": 8,
+        "tasks": 100
+      }
+    },
+    {
+      "key": "round2",
+      "name": "Round 2",
+      "released": true,
+      "ranking": {
+        "1v1": {
+          "metric": "weighted_score",
+          "direction": "desc",
+          "tiebreak": [
+            "cooperation_percentage",
+            "win_rate",
+            "earliest_submission"
+          ],
+          "shared_rank": false,
+          "weights": {
+            "win_rate": 0.2,
+            "cooperation": 0.3,
+            "points": 0.5
+          }
+        },
+        "nplayer": {
+          "metric": "weighted_score",
+          "direction": "desc",
+          "tiebreak": [
+            "cooperation_percentage",
+            "win_rate",
+            "earliest_submission"
+          ],
+          "shared_rank": false,
+          "weights": {
+            "win_rate": 0.2,
+            "cooperation": 0.3,
+            "points": 0.5
+          }
+        },
+        "os": {
+          "metric": "avg_response",
+          "direction": "asc",
+          "tiebreak": [
+            "avg_waiting",
+            "throughput",
+            "earliest_submission"
+          ],
+          "shared_rank": false
+        }
+      },
+      "match": {
+        "1v1": {
+          "discount_factor": 0.95,
+          "stochastic_prob": 0.995
+        },
+        "nplayer": {
+          "discount_factor": 0.95,
+          "stochastic_prob": 0.995
+        }
+      },
+      "payoff_matrix": {
+        "CC": [
+          4,
+          4
+        ],
+        "CD": [
+          0,
+          6
+        ],
+        "DC": [
+          6,
+          0
+        ],
+        "DD": [
+          2,
+          2
+        ]
+      },
+      "change": "Fear goes up, so suspicious strategies look safer",
+      "nplayer": {
+        "b": 0.3,
+        "c": 1,
+        "group_size": 5
+      },
+      "os": {
+        "scheduler": "Priority",
+        "scheduler_key": "priority",
+        "cores": 8,
+        "tasks": 100
+      }
+    },
+    {
+      "key": "final",
+      "name": "Final",
+      "released": true,
+      "ranking": {
+        "1v1": {
+          "metric": "weighted_score",
+          "direction": "desc",
+          "tiebreak": [
+            "cooperation_percentage",
+            "win_rate",
+            "earliest_submission"
+          ],
+          "shared_rank": false,
+          "weights": {
+            "win_rate": 0.34,
+            "cooperation": 0.33,
+            "points": 0.33
+          }
+        },
+        "nplayer": {
+          "metric": "weighted_score",
+          "direction": "desc",
+          "tiebreak": [
+            "cooperation_percentage",
+            "win_rate",
+            "earliest_submission"
+          ],
+          "shared_rank": false,
+          "weights": {
+            "win_rate": 0.34,
+            "cooperation": 0.33,
+            "points": 0.33
+          }
+        },
+        "os": {
+          "metric": "avg_response",
+          "direction": "asc",
+          "tiebreak": [
+            "avg_waiting",
+            "throughput",
+            "earliest_submission"
+          ],
+          "shared_rank": false
+        }
+      },
+      "match": {
+        "1v1": {
+          "discount_factor": 0.95,
+          "stochastic_prob": 0.995
+        },
+        "nplayer": {
+          "discount_factor": 0.95,
+          "stochastic_prob": 0.995
+        }
+      },
+      "payoff_matrix": {
+        "CC": [
+          4,
+          4
+        ],
+        "CD": [
+          0,
+          7
+        ],
+        "DC": [
+          7,
+          0
+        ],
+        "DD": [
+          2,
+          2
+        ]
+      },
+      "change": "Greed goes up too, so betraying pays more",
+      "nplayer": {
+        "b": 0.25,
+        "c": 1,
+        "group_size": 8,
+        "style": "elimination"
+      },
+      "os": {
+        "scheduler": "Priority",
+        "scheduler_key": "priority",
+        "cores": 4,
+        "tasks": 200,
+        "mode": "Heterogeneous",
+        "style": "elimination"
+      }
+    }
+  ]
+}
